@@ -1,51 +1,43 @@
-# Statistical Annotations, Error Bars & Caption Rigor Guide
+# Statistical Annotations, Uncertainty & Assumption-Gating Guide
 
-## 1. Error Bar Selection Rules (Never Leave Undefined!)
+Every statistical annotation and error bar on a figure must come directly from executed computation on the verified source data — never hardcoded or guessed.
 
-Every figure with error bars or shaded bands MUST explicitly state what the bar represents in both the legend/subtitle and the standalone caption:
+---
 
-| Metric | Formula | When to Use | When NOT to Use |
+## 1. Error Bar & Uncertainty Definitions (Never Leave Ambiguous!)
+
+State the exact interval definition on the figure (subtitle/legend) AND in the standalone caption:
+
+| Interval | Formula | Appropriate Use | Pitfall to Avoid |
 |---|---|---|---|
-| **SD (Standard Deviation)** | $s = \sqrt{\frac{1}{n-1}\sum (x_i - \bar{x})^2}$ | Describing biological/experimental dispersion of **approximately symmetric/normal** data | Skewed or bimodal data (implies impossible values like negative concentration) |
-| **95% CI of the Mean** | $\bar{x} \pm t_{0.975,\,n-1} \cdot \frac{s}{\sqrt{n}}$ (or bootstrap CI) | Visualizing **inferential uncertainty** around the group mean or regression trend | Never confuse CI with raw sample dispersion; always pair with raw points or SD/IQR |
-| **SE / SEM (Standard Error)** | $s / \sqrt{n}$ | Only when explicitly requested by domain convention; prefer **95% CI** instead | Never use SE without raw data or $n$ — it shrinks with $n$ and visually exaggerates group differences |
-| **Median + IQR (Q1–Q3)** | Box = $[Q_{25}, Q_{75}]$, whiskers = $1.5 \times \text{IQR}$ | **Skewed, non-normal, ordinal, or outlier-prone** continuous data (default safest choice for box+jitter plots) | Small sample $n < 5$ (show individual raw points + median/mean bar only; avoid box/violin!) |
-
-**Small-$n$ Rule**: When any group has $n < 10$, ALWAYS plot individual raw data points. When $n < 5$, avoid violin/KDE plots and boxplots; plot raw points with horizontal median/mean bars and explicitly note the small-$n$ limitation in `anomalies` and caption.
+| **SD (Standard Deviation)** | $s = \sqrt{\frac{1}{n-1}\sum(x_i-\bar{x})^2}$ | Sample dispersion for roughly symmetric distributions | Misleading on heavily skewed data (may extend below physically impossible zero) |
+| **95% CI of Mean** | $\bar{x} \pm t_{0.975,\,n-1}\frac{s}{\sqrt{n}}$ | Inferential uncertainty of a mean or OLS trend | Never present CI as raw spread without showing individual points or SD/IQR |
+| **SE / SEM** | $s/\sqrt{n}$ | Only when explicitly required by field convention | Shrinks with $n$; visually exaggerates precision and hides dispersion |
+| **Median + IQR** | Box $[Q_{25}, Q_{75}]$, whiskers $1.5\times\text{IQR}$ | Default robust display for skewed, non-normal, or outlier-prone data ($n \ge 5$) | Omit box/violin when any group has $n < 5$; show raw points + median bar instead |
 
 ---
 
-## 2. Assumption-Gated Statistical Test Selection
+## 2. Assumption-Gated Test Selection Tree
 
-Before placing any $p$-value or significance bracket on a figure, run assumption checks from Stage 1 (`data_profiler.py`):
+Gate parametric vs. non-parametric inference on Stage 1 Shapiro-Wilk normality ($3 \le n \le 5000$) and median-centered Levene homoscedasticity checks:
 
-1. **Normality**: Shapiro-Wilk test per group (for $3 \le n \le 5000$); also inspect skewness ($|\text{skew}| > 1$) and sample size ($n < 15$ favors non-parametric).
-2. **Homoscedasticity**: Levene's test (median-centered, robust) across groups.
-
-### Decision Tree
-
-- **Two Independent Groups ($k = 2$)**:
-  - Both normal ($p \ge 0.05$) AND equal variance (Levene $p \ge 0.05$) AND $n \ge 15$ → **Student's two-sample $t$-test** (report $t$, $df$, exact $p$, Cohen's $d$).
-  - Both normal AND unequal variance (Levene $p < 0.05$) → **Welch's $t$-test** (default safe parametric choice; report $t$, $df$, exact $p$).
-  - Non-normal OR small $n$ OR ordinal → **Mann-Whitney U test** (report $U$, exact/asymptotic $p$, rank-biserial effect size).
-- **Three or More Independent Groups ($k \ge 3$)**:
-  - All groups normal AND Levene $p \ge 0.05$ → **One-way ANOVA** ($F, p$) + **Tukey HSD** (or pairwise Welch $t$ with Holm-Bonferroni correction).
-  - All groups normal AND Levene $p < 0.05$ → **Welch's one-way ANOVA** + pairwise **Welch's $t$-test with Holm-Bonferroni correction**.
-  - Any group non-normal OR skewed/outliers → **Kruskal-Wallis H test** ($H, p$) + pairwise **Mann-Whitney U tests with Benjamini-Hochberg FDR** (or Holm-Bonferroni) adjustment!
-- **Bivariate Association ($X, Y$)**:
-  - Always compute **both Pearson $r$** (linear association) and **Spearman $\rho$** (monotonic, robust to outliers & nonlinear scaling).
-  - If $|\text{skew}| > 1$ or outliers exist or nonlinearity is visible, highlight Spearman $\rho$ alongside Pearson $r$ and note the discrepancy honestly!
-  - For linear regression fits, report $R^2$, slope, intercept, exact $p$-value, 95% confidence band, and sample size $n$.
+1. **Two Independent Groups ($k = 2$)**:
+   - All normal ($p \ge 0.05$) & Levene $p \ge 0.05$ & $\min n \ge 15$ $\rightarrow$ **Student's $t$-test** (+ Cohen's $d$).
+   - All normal & Levene $p < 0.05$ $\rightarrow$ **Welch's $t$-test** (+ Cohen's $d$).
+   - Non-normal, skewed, heavy outliers, or $\min n < 15$ $\rightarrow$ **Mann-Whitney U test**.
+2. **Three or More Groups ($k \ge 3$)**:
+   - All normal & Levene $p \ge 0.05$ & $\min n \ge 15$ $\rightarrow$ **One-way ANOVA** ($\eta^2$) + pairwise Welch $t$ with **Holm-Bonferroni** adjustment.
+   - All normal & Levene $p < 0.05$ $\rightarrow$ **Welch's ANOVA** + pairwise Welch $t$ with **Holm-Bonferroni** adjustment.
+   - Otherwise $\rightarrow$ **Kruskal-Wallis H test** ($\varepsilon^2$) + pairwise Mann-Whitney U with **Benjamini-Hochberg FDR** adjustment.
+3. **Bivariate Association ($X, Y$)**:
+   - Always report **both Pearson $r$** (linear) and **Spearman $\rho$** (monotonic, outlier-robust) with exact $p$-values, OLS $R^2$, slope, and $N$.
+   - When grouping variable $G$ is present, compute within-group correlations and check for **Simpson's paradox** (pooled sign opposite to within-group signs).
 
 ---
 
-## 3. Multiple-Testing & Significance Notation Rules
+## 3. Multiplicity & Exact $p$-Value Rules
 
-- Whenever performing $\ge 2$ pairwise comparisons on a figure, ALWAYS apply multiple-testing correction (`Benjamini-Hochberg FDR` or `Holm-Bonferroni`) and state the correction method in the caption.
-- Standard star mapping (MUST be defined in caption):
-  - `***`: $p_{\text{adj}} < 0.001$
-  - `**`: $p_{\text{adj}} < 0.01$
-  - `*`: $p_{\text{adj}} < 0.05$
-  - `ns`: $p_{\text{adj}} \ge 0.05$
-- Prefer reporting **exact $p$-values** (e.g., `p = 0.0032` or `p < 1e-4`) in both `stats_summary.json` and the caption — never omit exact values when stars are drawn.
-- **Never** invent or hardcode $p$-values; every annotation must come directly from the executed statistical function on the verified dataset.
+- Any panel displaying $\ge 2$ pairwise comparisons MUST apply multiplicity adjustment (`Benjamini-Hochberg FDR` or `Holm-Bonferroni`) and state the method in the caption.
+- Define star thresholds explicitly: `***` $p_{\text{adj}} < 0.001$, `**` $p_{\text{adj}} < 0.01$, `*` $p_{\text{adj}} < 0.05$, `ns` $p_{\text{adj}} \ge 0.05$.
+- Always report exact $p$-values alongside significance stars in the figure bracket, `result.json`, and caption.
+- When exact duplicates exist in the raw table, retain raw rows as primary unless deduplication is mandated, and disclose the **raw vs. deduplicated sensitivity shift** (`case_intake_and_profile.py` computes this automatically).

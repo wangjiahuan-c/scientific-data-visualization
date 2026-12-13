@@ -1,3 +1,1 @@
-"""Scientific Data Visualization Skill — executable pipeline toolkit."""
-
-__version__ = "1.0.0"
+"""Scientific Data Visualization Skill (v2.0) core Python modules."""

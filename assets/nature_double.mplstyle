@@ -1,0 +1,52 @@
+# Nature Double Column Publication Stylesheet (183 mm = 7.205 in)
+# Color cycle: WCAG 2.2 on-white verified Okabe-Tol colorblind-safe palette
+figure.figsize: 7.205, 4.134
+figure.dpi: 300
+figure.facecolor: white
+figure.constrained_layout.use: True
+
+font.family: sans-serif
+font.sans-serif: Arial, Helvetica, Liberation Sans, DejaVu Sans
+font.size: 8.5
+axes.titlesize: 9.5
+axes.titleweight: bold
+axes.labelsize: 8.5
+xtick.labelsize: 7.5
+ytick.labelsize: 7.5
+legend.fontsize: 7.4
+legend.title_fontsize: 8.0
+legend.frameon: True
+legend.framealpha: 0.94
+legend.edgecolor: CCCCCC
+
+axes.unicode_minus: False
+axes.facecolor: white
+axes.edgecolor: 222222
+axes.linewidth: 0.8
+axes.spines.top: False
+axes.spines.right: False
+axes.grid: True
+axes.axisbelow: True
+axes.prop_cycle: cycler('color', ['006BA4', 'C87A00', '882255', '008A68', '2B8CBE', '222222', 'C04000', '332288'])
+
+grid.color: D4D4D4
+grid.linestyle: --
+grid.linewidth: 0.5
+grid.alpha: 0.45
+
+xtick.direction: out
+ytick.direction: out
+xtick.major.width: 0.75
+ytick.major.width: 0.75
+xtick.major.size: 3.2
+ytick.major.size: 3.2
+
+lines.linewidth: 1.5
+lines.markersize: 4.5
+
+pdf.fonttype: 42
+ps.fonttype: 42
+svg.fonttype: none
+savefig.dpi: 300
+savefig.facecolor: white
+savefig.transparent: False

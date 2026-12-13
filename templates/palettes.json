@@ -1,90 +1,54 @@
 {
-  "schema_version": "1.0",
-  "description": "Colorblind-safe and grayscale-aware scientific visualization palettes with redundant marker, linestyle, and hatch encodings.",
+  "schema_version": "2.0",
+  "description": "WCAG 2.2 on-white verified, colorblind-safe, and grayscale-separated scientific palettes with redundant marker, linestyle, and hatch encodings.",
   "categorical": {
-    "okabe_ito_high_contrast": {
-      "name": "Okabe-Ito Ordered for High Contrast & Luminance Separation",
+    "okabe_tol_wcag": {
+      "name": "Okabe-Tol WCAG On-White High-Luminance-Separation Palette",
+      "max_categories": 8,
+      "colors": [
+        "#006BA4",
+        "#C87A00",
+        "#882255",
+        "#008A68",
+        "#2B8CBE",
+        "#222222",
+        "#C04000",
+        "#332288"
+      ],
+      "wcag_on_white": [5.77, 3.37, 8.73, 4.34, 3.75, 15.91, 5.28, 12.17],
+      "cie_lstar": [43.1, 58.2, 31.9, 50.9, 55.1, 13.2, 45.5, 22.4],
+      "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
+      "linestyles": ["-", "--", "-.", ":", "densely dashed", "densely dashdotted", "densely dotted", "dashdotdotted"],
+      "hatches": ["", "//", "..", "xx", "\\\\", "++", "--", "oo"],
+      "notes": "Every color passes WCAG 2.2 SC 1.4.11 (>=3.0:1) on white; first 3 colors achieve Deuteranopia dE=41.2, Protanopia dE=27.4, Tritanopia dE=27.4, and grayscale dL*=11.2. Always pair with redundant markers/linestyles/hatches."
+    },
+    "okabe_ito_classic": {
+      "name": "Classic Okabe-Ito (Use Dark Marker Edges for Light Colors)",
       "max_categories": 8,
       "colors": [
         "#0072B2",
-        "#E69F00",
+        "#D55E00",
         "#009E73",
         "#CC79A7",
-        "#D55E00",
+        "#E69F00",
         "#56B4E9",
         "#332288",
         "#222222"
       ],
-      "color_names": [
-        "Blue",
-        "Orange",
-        "BluishGreen",
-        "ReddishPurple",
-        "Vermilion",
-        "SkyBlue",
-        "Indigo",
-        "Charcoal"
-      ],
       "markers": ["o", "s", "^", "D", "v", "P", "X", "*"],
       "linestyles": ["-", "--", "-.", ":", "densely dashed", "densely dashdotted", "densely dotted", "dashdotdotted"],
-      "hatches": ["", "///", "...", "xxx", "\\\\\\", "+++", "---", "ooo"],
-      "notes": "Ordered so first 3-4 classes maximize both CVD (Deuteranopia/Protanopia/Tritanopia) Delta-E and grayscale luminance separation. Always pair with markers, linestyles, or hatches."
-    },
-    "tol_muted": {
-      "name": "Paul Tol Muted (Colorblind-Safe)",
-      "max_categories": 9,
-      "colors": [
-        "#332288",
-        "#88CCEE",
-        "#44AA99",
-        "#117733",
-        "#999933",
-        "#DDCC77",
-        "#CC6677",
-        "#882255",
-        "#AA4499"
-      ],
-      "markers": ["o", "s", "^", "D", "v", "P", "X", "*", "h"],
-      "linestyles": ["-", "--", "-.", ":", "densely dashed", "densely dashdotted", "densely dotted", "dashdotdotted", "loosely dashed"],
-      "hatches": ["", "///", "...", "xxx", "\\\\\\", "+++", "---", "ooo", "|||"],
-      "notes": "Suitable for 5-9 categorical levels; avoid >8 categories in a single un-faceted panel."
+      "hatches": ["", "//", "..", "xx", "\\\\", "++", "--", "oo"]
     }
   },
   "sequential": {
-    "cividis": {
-      "matplotlib_cmap": "cividis",
-      "notes": "Optimal for Deuteranopia/Protanopia and strictly monotonic in grayscale luminance."
-    },
-    "viridis": {
-      "matplotlib_cmap": "viridis",
-      "notes": "Perceptually uniform, high dynamic range, monotonic in grayscale."
-    },
-    "magma": {
-      "matplotlib_cmap": "magma",
-      "notes": "High contrast sequential colormap; avoid extreme pale end on white background."
-    }
+    "cividis": {"matplotlib_cmap": "cividis", "notes": "CVD-optimal, strictly monotonic luminance."},
+    "viridis": {"matplotlib_cmap": "viridis", "notes": "Perceptually uniform, monotonic luminance."},
+    "magma": {"matplotlib_cmap": "magma", "notes": "High dynamic range; clip top 5% on white backgrounds."}
   },
   "diverging": {
-    "rdbu_r": {
-      "matplotlib_cmap": "RdBu_r",
-      "notes": "Colorblind-safe diverging map centered at 0 (blue negative, white neutral, red positive)."
-    },
-    "puor_r": {
-      "matplotlib_cmap": "PuOr_r",
-      "notes": "High CVD-clarity diverging map (purple-white-orange) centered at 0."
-    },
-    "brbg": {
-      "matplotlib_cmap": "BrBG",
-      "notes": "Colorblind-safe brown-white-teal diverging map."
-    }
+    "rdbu_r": {"matplotlib_cmap": "RdBu_r", "notes": "Centered at 0 (blue negative, neutral white, red positive)."},
+    "puor_r": {"matplotlib_cmap": "PuOr_r", "notes": "High CVD-clarity diverging scale (purple-white-orange)."},
+    "brbg": {"matplotlib_cmap": "BrBG", "notes": "Colorblind-safe brown-white-teal diverging scale."}
   },
-  "prohibited_colormaps": [
-    "jet",
-    "rainbow",
-    "hsv",
-    "gist_rainbow",
-    "nipy_spectral",
-    "flag",
-    "prism"
-  ]
+  "prohibited_colormaps": ["jet", "rainbow", "hsv", "gist_rainbow", "nipy_spectral", "flag", "prism"]
 }
