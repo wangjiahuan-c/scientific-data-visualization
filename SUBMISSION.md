@@ -1,66 +1,61 @@
-# 作品说明：科研数据可视化 Skill（`scientific-data-visualization` v2.0）
+# 作品说明：科研数据可视化 Skill（`scientific-data-visualization`）
 
 ## 一、好任务：解决什么真实问题，为什么值得做？
 
-科研数据可视化远非“调用 `plt.plot()` 画一张图”，而是覆盖**原始数据取证 → 统计假设检验 → 视觉编码决策 → 排版与可访问性控制 → 发表级导出 → 源数据回算核验**的完整可复核证据链。现有通用 Agent 在面对真实科研数据时，高频暴露七类导致结论偏移或稿件退修的系统性失效：
+在科研数据分析与论文投稿中，**「画出一张看起来漂亮的图」和「交付一张能经受同行评审复核的科研图件」之间存在巨大鸿沟**。当前通用 Agent 在面对真实科研数据时，高频出现六类系统性失效：
 
-1. **盲人画图导致排版灾难**：纯文本 Agent 看不到渲染结果，高频出现图例遮挡标题或数据点、统计标注框与图例重叠、长特征名倾斜挤压、面板标签越界裁切、无中文字体时静默输出 `□□□` 方框乱码；
-2. **数据口径静默失真**：忽略完全重复行且不做去重敏感性分析、未核对 CSV 快照与 SQLite 数据库的一致性、忽略 `-999`/`"<0.1"` 等哨兵与删失值，或在时间序列中**静默跨过缺失日期直接连线**；
-3. **图型与编码错配**：用柱状图 + SEM（“炸药图”）掩盖偏态与异常值、截断柱图零基线、把跨 $>100\times$ 量纲的特征强行画在同一原始纵轴、或对 $>8$ 类无序分类使用饼图/彩虹色；
-4. **统计标注缺乏假设门控**：未做正态性（Shapiro-Wilk）与方差齐性（Levene）检查即套用参数检验、省略多重比较校正（FDR/Holm）、未定义误差线含义、或忽视分组散点中的辛普森悖论；
-5. **色彩可访问性不足**：采用 `jet`/`rainbow` 或低对比度亮黄/浅蓝（在白底上不满足 WCAG 2.2 $\ge 3.0\text{:1}$ 图形对比度），缺乏红绿色盲（Machado CVD）与黑白灰度打印下的冗余编码及渲染验证；
-6. **导出规格不满足期刊投稿**：默认 100 dpi、用 `bbox_inches="tight"` 破坏期刊物理栏宽（如 Nature 89/183 mm）、缺少矢量稿或 PDF 误嵌 Type 3 位图字体；
-7. **过程不可复核与执行低效**：图上数字与源数据无程序化回算校验、手写 `result.json` 易漏填 `output_contract` 字段、多脚本来回折腾消耗过多轮次与上下文预算。
+1. **数据口径黑箱化**：直接读表画图，忽略完全重复记录、缺失值、哨兵编码（如 `-999`）、混合类型字符串或 SQLite 关系表中的来源/变体说明，甚至静默删行导致统计结论悄悄偏移；
+2. **图型与数据结构错配**：用柱状图 + SEM（“炸药图”）掩盖偏态/异常值分布、用共享原始纵轴强行对比跨数量级（>100×）的多特征变量、用截断纵轴夸大柱状图差异、或用并列柱状图割裂时间/有序序列；
+3. **统计标注缺乏假设检验门控**：未做正态性（Shapiro-Wilk）和方差齐性（Levene）检查即套用参数检验，省略多重比较校正（FDR / Holm），或不写清误差线究竟是 SD、SE、95% CI 还是 IQR，甚至在分组散点中忽视辛普森悖论；
+4. **视觉可访问性与可读性缺失**：使用 `jet`/`rainbow` 等非单调亮度色图或红绿冲突配色，在色觉障碍（红绿色盲占男性约 8%）或黑白打印场景下完全失真；未按期刊实际栏宽排版，缩放到单栏后文字糊成不可读像素；
+5. **发表级导出不可用**：仅导出低分辨率位图、缺少矢量稿（SVG/PDF）、未嵌入 TrueType 字体（Type 42）、或遇到中文列名时静默输出 `□□□` 方框乱码；
+6. **结果与过程不可核验**：图表上的数值、样本量 $n$、图注数字与原始数据表之间缺乏程序化一致性核验，交付脚本无法在他人机器上独立复跑。
 
-本作品（v2.0）针对上述七大真实痛点，构建了一套**为纯文本科研 Agent 装上“程序化视觉之眼”与“源数据真理门禁”**的 3 步高效发表级可视化 Skill。
+本作品围绕上述六大痛点，打造了一套覆盖**「数据取证审计 → 图型与编码决策 → 发表级出图与图注合成 → 源数据一致性与色盲/灰度自动化质检」**全链路的通用科研可视化 Skill，确保每一张交付图件**逻辑正确、视觉可辨、数据一致、可独立复跑**。
 
 ---
 
 ## 二、好作品：方案怎么用，关键流程、输入输出与适用条件
 
-### 1. 精简高效的 3 步架构（5–7 轮即可完成全链路高质量交付）
-相较早期多脚本碎片化流程，v2.0 将工作流压缩为 **3 步确定性闭环**，并将完整 Python API 与声明式 `plot_job.json` 协议直接内联至 [`SKILL.md`](./SKILL.md)，大幅降低 Agent 摸索与重试开销：
+### 1. 整体架构（23 个纯 UTF-8 文本文件，零外部冷门依赖）
+- **入口规范**：[`SKILL.md`](./SKILL.md)（符合规范的 YAML frontmatter，针对 64 步 / 900 秒运行预算设计的紧凑 5 阶段指令流，支持 `/skills/weekly-skill` 自动路径发现）；
+- **5 个可执行核心脚本**（位于 `scripts/`，兼具独立 CLI 与可导入 Python 工具库双重形态）：
+  - **Stage 0 `inspect_case.py`**：读取 `/input/case.json`、`task.md`、`environment/resources.yaml`，自动识别所有 CSV/TSV/JSON/Excel/SQLite 数据源、精确提取 `case_id` 与 `output_contract` 字段清单、探测 Python 科学栈与系统 CJK/拉丁字体，并初始化诚实的 `in_progress` 检查点；
+  - **Stage 1 `data_profiler.py`**：只读模式（SQLite `?mode=ro`）深度取证——计算文件 SHA-256 指纹与原始行快照、发现全部表结构/外键并记录可复现 SQL 日志、精确统计完全重复行索引、缺失值、哨兵值与混合类型字段、Tukey IQR & 稳健 MAD 异常值、跨变量量纲倍数比（>10×/100×）、Shapiro-Wilk 正态性与 Levene 方差齐性检验、以及 Pearson/Spearman 相关性；**绝不静默丢弃或篡改任何异常**；
+  - **Stage 2 `chart_advisor.py`**：基于实际数据画像与分析意图输出结构化 `viz_plan.json`——给出排序后的推荐图型与视觉编码映射、**明确列出不推荐的反模式图型及原因**、按正态/方差齐性门控的统计检验方案、尺度变换建议（对数/z-score 标准化/分面）及期刊栏宽规格；
+  - **Stage 3 `pub_plot_kit.py`**：内置 6 大高频科研图型（`distribution_compare` 支持 `ci95/se/sd` 与对数轴、`scatter_regression` 支持对数轴、显式确定性抽样 `sample_n` 与辛普森悖论检测、`correlation_heatmap`、`timeseries_trend`、`bar_summary` 强制零基线与纹理、`multivariate_profile` z-score 剖面与纯 NumPy PCA），并支持显式过滤 `source.filter_query`（同时记录原始行数 `raw_rows` 与过滤后有效行数 `effective_rows`）及分面过滤 `panel_filter`；在关闭画布前直接提取真实 Matplotlib 绘图对象几何信息与字形覆盖，同步导出 **PNG（≥300 dpi，内置 `tEXt` 块记录 `figure_content_sha256` 与 `plot_data_sha256`）+ SVG + PDF + `.plot_data.csv` 确切出图数据 + `.reproduce.py` 独立复跑脚本 + `.spec.json` + 中英独立图注**；
+  - **Stage 4 `verify_and_audit.py`**：**真实绘图对象级质检与零核验诚实门禁**——(1) 直接读取 Matplotlib `Figure`/`Axes` 实际绘出的 `PathCollection` 点坐标/颜色、`BarContainer` 柱高与零基线、`ErrorbarContainer` 线段端点与半宽、`Line2D` 曲线、`PolyCollection` 误差带、`AxesImage` 热图矩阵、`Legend` 图例色块映射及图面 `n=`/`N=` 文本，与源数据/过滤子集的独立分组重算逐项对齐；(2) **拒绝在 `checked_numeric_metrics == 0` 时返回 `PASS`**，输出逐项 `evidence_checklist`（`VERIFIED`/`FAILED`/`UNVERIFIED`）与结构化 `repair_actions`；(3) 精准拦截**样本量错写（3 写成 99）、图例句柄/数据交换、SD 冒充 SE/CI95、过滤后仍用旧分母、旧版 PNG 预览错配、缺字乱码、子图布局塌陷、严重图例遮挡**，同时对**非柱图合法范围截轴、LaTeX 上下标（`CO$_2$`、`$R^2$`、`$\mu$M`）、误差线与数据点正常相交、抖动点与对数轴**保持 0 误报；(4) 实算 Machado (2009) 色盲与灰度 CIELAB $\Delta E_{76}$、PNG DPI/栏宽/边缘裁切，并核验 `/app/output/result.json` 契约与零凭证泄露。
+- **领域规范库、配置模板与最小示例**：`references/`（5 份精炼规则文档）、`templates/`（期刊规格 JSON、色盲安全配色 JSON、契约模板、双语图注模板）、`examples/`（明确标注为合成示例的 30 行数据、完整 CLI 调用命令与示意输出）。
 
-- **Step 1 一键取证、敏感性分析与选型规划（`scripts/case_intake_and_profile.py`）**：
-  - 单条命令完成 `/input/case.json`、`task.md`、数据字典及全部 CSV/TSV/JSON/Excel/SQLite（严格只读 `?mode=ro` + SQL 日志）的全面审计；
-  - 自动执行 **CSV 与 SQLite 跨源一致性比对**、**原始 vs. 去重敏感性分析**（精确量化均值/中位数/SD/Pearson $r$ 偏移幅度）、缺失/哨兵/混合类型/IQR 与 MAD 异常值检测、量纲倍数比计算、Shapiro-Wilk & Levene 检验；
-  - 输出排序图型推荐 + **显式反模式拒绝清单** + 假设门控统计方案，自动初始化诚实 `in_progress` 检查点，仅向 stdout 输出精简摘要避免上下文爆炸。
-- **Step 2 双模发表级绘图引擎与保存前画布自检（`scripts/sciviz_kit.py` + `assets/*.mplstyle` + `assets/palettes.py`）**：
-  - **双模式兼容**：既支持 Agent 直接用 `with style_context("nature_double")` 编写任意定制科研图脚本，也支持声明式 `--job plot_job.json --emit-repro-script /app/output/reproduce_figures.py` 自动生成独立可复跑脚本；
-  - **内置 9 大防重叠科研图型**：分布比较（$n<5$ 自动隐藏箱线仅展示原始点与中位数）、分组/色标回归（自动选最稀疏象限放统计框 + 辛普森悖论告警）、方阵相关热图（下三角精确系数 + 上三角显著性星号）、**断点感知时间序列（绝不静默跨越缺失时间点连线）**、零基线极简柱图、水平森林 z-score 多变量剖面、防重叠排斥式 PCA 双标图、零基线直方图+Silverman KDE、独立单位分面小图；
-  - **核心创新——保存前实时画布审计器（`audit_live_figure`）**：在 `fig.canvas.draw()` 后逐一检查所有可见文本与图例的像素边界框，自动捕获**文字重叠、画布边缘裁切、低于期刊最小字号/线宽、以及通过 `FT2Font.get_charmap()` 实测缺失字形（彻底杜绝中文 `□□□` 方框）**；
-  - **WCAG 2.2 + 色盲 + 灰度三重色彩保障**：采用经白底对比度数学优化的 `okabe_tol_wcag` 配色（全部 8 色满足 WCAG $\ge 3.0\text{:1}$，前三主色满足绿色盲 $\Delta E=41.2$、红色盲 $27.4$、蓝黄色盲 $27.4$、灰度 $\Delta L^*=11.2$）并强制叠加点形/线型/纹理冗余编码；导出精确物理栏宽 PNG（$\ge 300$ dpi）+ TrueType PDF（Type 42）+ 可编辑 SVG + **2×2 渲染级色盲/灰度视觉验证图（`*_cvd_proof.png`）** + 独立中英图注。
-- **Step 3 全能质检门禁与零笔误契约打包（`scripts/audit_deliverables.py` + `scripts/build_result_contract.py`）**：
-  - 既可核验 `.spec.json`（覆盖 **8 大图型**从原始 CSV/SQLite 逐项回算统计量，要求 `max_abs_diff <= 1e-4`），也可通过 `--image` 独立核验任意外部脚本产出的 PNG/PDF/SVG；
-  - 内置纯 Python **PDF `/TrueType` vs `/Type3` 字体与 MediaBox 物理毫米尺寸检测**及 **SVG `<text>` 可编辑性检测**（零冷门依赖）；
-  - `build_result_contract.py` 程序化聚合全链路证据，自动生成 100% 覆盖 `output_contract` 字段且零凭证泄露的 `/app/output/result.json` 与 `/app/output/tables/summary_statistics.csv`。
-
-### 2. 生态复用资源（28 个纯 UTF-8 文本文件，零二进制）
-- **即插即用期刊样式表**：`assets/nature_single.mplstyle`、`nature_double.mplstyle`、`science_double.mplstyle`、`ieee_double.mplstyle` 与 `assets/palettes.py`；
-- **开源可复用评测基线**：`benchmark/rubric_20checks.json`（20 项 100 分科研可视化质检量表）与 `benchmark/run_ablation_benchmark.py`（6 场景合成对照评测套件 + 负面缺陷注入回归测试）；
-- **输入输出与适用边界**：输入为 `/input/case.json`、`task.md` 及任意表格/SQLite 数据；输出写入 `/app/output/`。仅依赖标准 `scientific-python`（`numpy`/`pandas`/`matplotlib`/`sqlite3`，`scipy`/`Pillow` 优雅降级）。不适用于实验设计、新统计理论推导、交互式网页大屏、3D 体渲染或显微照片后期修图。
+### 2. 输入、输出与适用条件
+- **输入**：`/input/case.json`、`task.md` 以及任意 CSV / TSV / JSON / JSONL / Excel / Parquet / SQLite 科研数据与数据字典。
+- **运行时输出**（写入 `/app/output/`）：符合 `output_contract` 的 `result.json`（含诚实 `status`、`sources`、`anomalies`、`uncertainty`、`change_records`）、双格式发表级图件（PNG ≥ 300 dpi + SVG + PDF）、`.spec.json` 溯源清单、独立图注、统计汇总表、清洗规则与 SQL 日志、以及可独立复跑的确定性绘图脚本。
+- **适用边界与依赖**：仅依赖标准 `scientific-python`（`numpy`、`pandas`、`matplotlib`，内置 `sqlite3`；`scipy` 与 `Pillow` 均具优雅降级回退）。不适用于实验设计、新统计理论推导、论文全文撰写或显微/电泳等原生位图影像后期处理。
 
 ---
 
-## 三、好效果：可复现本地受控对照评测与价值边界
+## 三、好效果：本地可复核验证与对照说明
 
-> **诚实声明**：正式 3 个固定案例上「基础 Agent（白板）vs. 加载本 Skill」的对比评测由平台 DeepSeek Harness 统一运行与评分，本文档**不编造任何平台分数**。以下为本地完全隔离的 6 场景合成受控消融评测结果（运行 `python3 benchmark/run_ablation_benchmark.py` 即可 100% 独立复现，详表见 [`benchmark/BENCHMARK_REPORT.md`](./benchmark/BENCHMARK_REPORT.md)）。
+> **诚实声明**：正式 3 个固定案例上「基础 Agent vs. 加载本 Skill」的对比评测与分数由平台 DeepSeek Harness 统一运行并生成，本文档**不编造任何平台基准分数**。以下仅汇报在本地独立合成测试集（`scripts/self_test.py` 与 `examples/minimal_example_input.csv`，均与正式测试案例隔离）上实际运行并可由任意评审一键复跑的验证结果。
 
-### 1. 本地 6 场景受控消融对照（同一套 20 项 100 分客观质检量表）
+### 1. 端到端合成测试套件结果（`python3 scripts/self_test.py`，6/6 全部通过）
 
-| 本地合成测试场景 | 朴素 Baseline 得分（默认 Matplotlib） | 本 Skill v2.0 得分 | 质量增益 | 关键可核验实测证据 |
-|---|---:|---:|---:|---|
-| **Case 1：多元回归 + 6 条重复行 + 极端异常值**（`N=186`） | 20 / 100 | **100 / 100** | **+80** | `183.0 mm @ 300 dpi`，PDF Type 42，`0` 碰撞，`7/7` 回算最大误差 `4.8e-7`，自动计算去重敏感性 |
-| **Case 2：三组异方差形态学分布比较**（`N=135`） | 15 / 100 | **100 / 100** | **+85** | 拒绝截断炸药图，`183.0 mm @ 300 dpi`，`0` 碰撞，`7/7` 回算误差 `0.0`，生成 4 联 CVD 验证图 |
-| **Case 3：SQLite 多量纲（`>2500×`）化学谱**（`N=150`） | 10 / 100 | **100 / 100** | **+90** | 只读 SQL 日志，水平 z-score + 防重叠 PCA，`0` 碰撞（Baseline 为 `3` 处碰撞），`20/20` 回算误差 `4.5e-7` |
-| **Case 4：脏中文时间序列（缺失断点 + `"<0.1"` + `-999`）** | 10 / 100 | **100 / 100** | **+90** | `0` 缺字方框（Baseline 触发 `2` 处缺字乱码），缺失日期保留真实断点绝不静默连线，`5/5` 回算误差 `0.0` |
-| **Case 5：高基数 14 分类排名 + 偏态分布**（`N=210`） | 15 / 100 | **100 / 100** | **+85** | 拒绝 14 瓣饼图，Top-8 + Other 极简零基线横柱图 + KDE，`0` 碰撞，`10/10` 回算误差 `0.0` |
-| **Case 6：超小样本生物重复（`n=3`/组）** | 20 / 100 | **100 / 100** | **+80** | 自动省略无意义箱线仅绘原始点+中位数+CI，`89.0 mm` 精确单栏，`0` 碰撞，`6/6` 回算误差 `0.0` |
-| **6 场景均值** | **15.0 / 100** | **100.0 / 100** | **+85.0** | **全场景 0 碰撞、0 裁切、0 乱码、100% TrueType PDF、最大数值偏差 $\le 4.8\times 10^{-7}$** |
+| 测试场景（纯本地合成数据） | 核心考察能力 | 实际运行观测结果 |
+|---|---|---|
+| **Case A：多元回归 + 重复行 + 极端异常值**（186 行含 6 行完全重复与极端离群点） | 重复行取证、Cividis 连续色标、Spearman 热力图、源数据数值一致性 | 精准检出 `6` 行完全重复与异常值；生成 Nature 双栏 300 dpi PNG + SVG + PDF + `.plot_data.csv` + `.reproduce.py`；审计 `PASS`，0 项失败 |
+| **Case B：三组形态学分布比较（方差不齐）**（135 行，3 组异方差） | 假设检验自动门控、组内回归防辛普森悖论、色盲可辨性 | 自动由 Levene 检验识别异方差并切换稳健检验；Okabe-Ito 配色在绿色盲下最小 $\Delta E = 55.69$ 且具备点形冗余；审计 `PASS` |
+| **Case C：关系型 SQLite 数据库 + 跨量纲特征**（真实 SQLite 双表，最大/最小特征量程比 `2973.4×`） | 只读 SQL 执行与日志、自动识别量纲悬殊、z-score 剖面 + 纯 NumPy PCA 双标图 | 自动检出 `2973.4×` 量纲差异并触发 `multivariate` 标准化方案；完整记录 SQL 日志；审计 `PASS` |
+| **Case D：脏中文表时间序列 + 零基线柱图**（中文列名 + 缺失值 + `"<0.1"` 混合字符 + `-999` 哨兵值） | 脏数据异常不静默掩盖、CJK 字体自动适配、日期刻度与零基线校验 | 自动识别全部 6 类异常码；自动启用 CJK 字体无乱码渲染并验证真实折线/误差带；审计 `PASS` |
+| **Case E：负面缺陷回归测试（故意注入缺陷）** | 验证自动化审计器能真正拦截错误图件与不合规契约 | 注入截断柱图基线、缺失误差线定义、篡改 Pearson $r$、清空图注及错误 `case_id` 后，`verify_and_audit.py` **100% 拦截**（捕获 5 项图件 `FAIL` + 6 项契约 `FAIL`） |
+| **Case F：真实绘图对象级核验与零核验诚实门禁** | 3 行表误写 `total_n=99` 且缺统计量、真实 Matplotlib 图例交换、SD 冒充 SE | 100% 拦截 `SAMPLE_SIZE_MISMATCH`、`ZERO_VERIFIED_METRICS`、`LEGEND_SWAP_DETECTED`、`ERROR_BAR_MISLABELED (SD vs SE)`；旧版仅查 `plotted_statistics` 均漏放 |
 
-### 2. 负面缺陷注入回归测试 & 最小示例实测
-- **负面拦截率 100%（Case 7）**：人为注入截断零基线、缺失误差线定义、篡改 Pearson $r=0.9999$、清空图注、缺字方框、错误 `case_id` + 泄露 `sk-...` 密钥及 `/Subtype /Type3` 位图 PDF 后，`audit_deliverables.py` 全部精准拦截（`5` 项图件 `FAIL` + `7` 项契约 `FAIL` + Type 3 PDF `FAIL`）。
-- **最小示例实测（`examples/minimal_example_input.csv`）**：输出精确 `89.0 mm × 74.0 mm @ 300.0 dpi` PNG + TrueType PDF + 20 节点可编辑 SVG，`6/6` 统计量回算 `max_abs_diff = 0.0`，生成的 `reproduce_figures.py` 独立复跑返回码 `0`。
+### 2. 最小合成示例实测（`examples/minimal_example_input.csv`）
+- 精准识别 `1` 处缺失值（`S18`）与 `1` 条完全重复行（`S29`）；
+- 生成 Nature 单栏图件（目标宽度 `89.0 mm`，实测导出宽度 `89.9 mm` @ `300.0 dpi`，四边裁切墨水比例均为 `0.0`）；
+- 源数据与图件统计量逐项回算最大绝对误差 `max_abs_diff = 0.0`（6/6 指标完全吻合）；
+- 色觉障碍与灰度色差审计：正常视觉最小 $\Delta E = 70.12$、绿色盲 `55.69`、红色盲 `51.56`、蓝黄色盲 `16.97`、灰度 `11.77`（并叠加独立点形冗余编码）。
 
-### 3. 相对通用工具与开源 Skill 的价值边界
-相较原生 Matplotlib/Seaborn（缺乏取证审计、统计门控与导出校验）以及专注样式/元数据的开源 Skill（如 `cnsplots` 与 K-Dense `scientific-visualization`），本作品的核心差异化增量在于打通了**「数据取证与去重敏感性 → 保存前实时画布碰撞与缺字自检 → 8 大图型源数据回算真理验证 → 零笔误 `result.json` 契约打包」**的全自动闭环，使纯文本科研 Agent 在有限预算内稳定产出可直接投稿与复核的高质量图件。
+### 3. 相比基础 Agent 的关键增益点
+- **规范与正确性增益**：以程序化规则和自动化门禁替代临场手写，系统消除「无单位、无误差线定义、无样本量、截断基线、未标准化强行共轴、忽略重复行与异常值、色盲/灰度不可辨、中文乱码方框」等基础 Agent 常见缺陷；
+- **效率与预算稳定性增益**：将原本需 20–35 轮反复试错调试的绘图与核查工作压缩为 5 阶段 ~7–10 轮确定性流程，并配合 Stage 0 早存检查点，显著降低在 64 步 / 900 秒预算下超时或遗漏 `output_contract` 字段的风险；
+- **可核验与生态复用增益**：所有图件附带 `.spec.json` 机器溯源清单、SHA-256 指纹、可独立复跑脚本与 `verify_and_audit.py` 质检报告，任何研究者或其他 Agent 均可直接复用脚本、配色模板与期刊预设。

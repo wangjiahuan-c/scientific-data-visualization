@@ -1,13 +1,13 @@
 {
   "case_id": "<exact case_id from /input/case.json>",
   "status": "completed",
-  "summary": "<concise factual summary grounded strictly in inspected data, exact computed statistics, and verified deliverables>",
+  "summary": "<concise factual summary of data analysis, selected chart rationale, key quantitative findings, and deliverable verification>",
   "sources": [
     {
-      "path": "<relative input path>",
+      "path": "<relative or absolute input file path>",
       "sha256": "<64-hex sha256>",
       "format": "<csv|tsv|json|sqlite>",
-      "source_variant_or_notes": "<verbatim provenance/variant text from input files or SQLite metadata>",
+      "source_variant_or_notes": "<verbatim provenance / variant string from input metadata>",
       "raw_rows": 0,
       "raw_columns": 0
     }
@@ -16,23 +16,18 @@
     "cleaning_rules": [
       {
         "rule_id": "R1",
-        "target": "<table/column>",
+        "target": "<column or table>",
         "condition": "<explicit predicate>",
-        "action": "<retained_with_sensitivity|filtered_with_disclosure|type_coerced>",
+        "action": "<retained_with_flag|filtered_for_plot_sensitivity|type_coerced>",
         "affected_rows": 0,
-        "rationale": "<why rule applied and sensitivity impact>"
+        "rationale": "<why this rule was chosen and whether raw vs cleaned sensitivity was checked>"
       }
     ],
-    "deduplication_sensitivity": {
-      "exact_duplicate_extra_rows": 0,
-      "max_relative_mean_shift_pct": 0.0,
-      "max_correlation_shift": 0.0
-    },
     "sql_queries": [
       {
         "query_id": "Q1",
         "database": "<path>",
-        "sql": "<read-only SQL>",
+        "sql": "<exact read-only SQL executed>",
         "rows_returned": 0,
         "status": "ok"
       }
@@ -42,30 +37,41 @@
     {
       "figure_id": "fig1",
       "analytical_intent": "<distribution|comparison|correlation|trend|composition|multivariate>",
-      "selected_chart_type": "<e.g., multipanel_box_jitter_and_grouped_scatter>",
-      "selection_rationale": "<data structure and perceptual rationale>",
+      "selected_chart_type": "<e.g., box_jitter_ci95_multipanel>",
+      "selection_rationale": "<data-type and perceptual justification>",
       "rejected_chart_types": [
         {
           "chart_type": "<e.g., bar_sem_dynamite>",
-          "reason": "<why rejected>"
+          "reason": "<why inappropriate for this dataset and task>"
         }
       ],
       "visual_encodings": {
         "x": "<variable + unit>",
         "y": "<variable + unit>",
-        "color": "<variable + okabe_tol_wcag/cividis/RdBu_r>",
-        "redundant_cue": "<marker shapes / linestyles / hatches / direct labels>",
-        "error_bar": "<explicit SD / SE / 95% CI / IQR / none>"
+        "color": "<variable + Okabe-Ito/Cividis>",
+        "shape_or_linestyle": "<redundant grayscale-safe encoding>",
+        "error_bar": "<explicit definition: SD / SE / 95% CI / IQR / none>"
       },
       "export_spec": {
-        "journal_preset": "nature_double",
+        "journal_preset": "<e.g., nature_double>",
         "width_mm": 183.0,
         "dpi": 300,
         "formats": ["png", "svg", "pdf"]
       }
     }
   ],
-  "statistical_results": [],
+  "statistical_results": [
+    {
+      "analysis_id": "S1",
+      "test_name": "<e.g., Kruskal-Wallis + pairwise Mann-Whitney U (BH-FDR)>",
+      "assumption_checks": "<Shapiro-Wilk and Levene summary>",
+      "sample_sizes": {},
+      "statistic": null,
+      "p_value": null,
+      "effect_size": null,
+      "notes": "<exact interpretation grounded in observed data>"
+    }
+  ],
   "deliverables": {
     "figures": [
       {
@@ -74,26 +80,38 @@
         "svg": "figures/fig1.svg",
         "pdf": "figures/fig1.pdf",
         "spec_json": "figures/fig1.spec.json",
-        "caption_md": "figures/fig1.caption.md",
-        "cvd_proof_png": "figures/fig1_cvd_proof.png",
-        "caption": "<standalone publication caption>"
+        "caption": "<standalone publication-ready figure caption>"
       }
     ],
-    "reproducible_scripts": ["reproduce_figures.py"],
+    "reproducible_scripts": ["scripts/reproduce_figures.py"],
     "tables": ["tables/summary_statistics.csv"],
     "audit_reports": ["audit/visual_and_data_audit.json"]
   },
   "quality_and_reproducibility": {
-    "overall_audit_status": "PASS",
-    "canvas_collision_count": 0,
-    "missing_glyph_count": 0,
-    "source_to_figure_max_abs_diff": 0.0,
-    "wcag_and_cvd_checked": true,
-    "vector_fonts_verified": true,
-    "standalone_rerun_verified": true,
-    "random_seed": 42
+    "audit_status": "PASS",
+    "source_to_figure_consistency_verified": true,
+    "colorblind_and_grayscale_checked": true,
+    "re_run_verified": true,
+    "random_seed": 42,
+    "python_version": "<runtime version>",
+    "package_versions": {}
   },
-  "anomalies": [],
-  "uncertainty": [],
-  "change_records": []
+  "anomalies": [
+    {
+      "severity": "info",
+      "code": "<e.g., EXACT_DUPLICATES|MISSING_VALUES|SCALE_DISPARITY|SMALL_GROUP_N|CJK_FONT_FALLBACK>",
+      "location": "<table/column/row>",
+      "detail": "<factual count and observation>",
+      "disposition": "<how handled without silent distortion>"
+    }
+  ],
+  "uncertainty": [
+    "<explicit statement of statistical uncertainty, sensitivity to duplicates/outliers, unverified metadata, or partial limits>"
+  ],
+  "change_records": [
+    {
+      "step": 1,
+      "description": "<chronological record of material updates from initial checkpoint to verified output>"
+    }
+  ]
 }

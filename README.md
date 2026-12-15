@@ -1,112 +1,107 @@
-# Scientific Data Visualization Skill (`scientific-data-visualization`, v2.0)
+# Scientific Data Visualization Skill (`scientific-data-visualization`)
 
-An end-to-end, reproducible, publication-grade scientific data analysis and visualization Skill engineered for autonomous research agents (Harbor / DeepSeek Harness) and human researchers.
+A modular, reproducible, publication-grade scientific data analysis and visualization Skill built for autonomous AI agents (Harbor / DeepSeek Harness) and human researchers.
 
----
+## 1. Purpose & Design Philosophy
 
-## 1. Architecture & 3-Step Fast Workflow
+Scientific visualization is not "calling `plt.plot()`" — it is an **auditable scientific chain** from raw tabular or SQLite data to publication-ready vector/raster figures whose every visual element matches the source data 1-to-1 and can be re-executed independently.
 
-This Skill replaces fragile ad-hoc plotting with a compact **3-step, 5–7 turn deterministic pipeline**:
+This Skill converts an error-prone multi-turn plotting workflow into a deterministic **5-stage pipeline**:
 
-1. **Step 1 — Forensic Intake, Profiling, Sensitivity & Advising (`scripts/case_intake_and_profile.py`)**:
-   - Inspects `/input/case.json`, `task.md`, data dictionaries, `environment/resources.yaml`, and **all** CSV/TSV/JSON/JSONL/Excel/Parquet/SQLite inputs (strictly read-only `?mode=ro` with logged SQL).
-   - Verifies CSV-vs-SQLite cross-source parity when both exist.
-   - Detects exact duplicates (with 0-based indices) and automatically computes **raw vs. deduplicated sensitivity shifts** (mean, median, SD, Pearson $r$).
-   - Audits missingness, numeric/string sentinels (`-999`, `"<0.1"`, `"NA"`), mixed types, Tukey IQR & MAD outliers, multi-order scale disparity ($>10\times$), Shapiro-Wilk normality, and Levene homoscedasticity.
-   - Emits ranked chart recommendations with explicit anti-pattern rejections, saves full JSON to `/app/work/intake_and_profile.json`, initializes an honest `in_progress` checkpoint, and prints a concise summary to stdout.
-2. **Step 2 — Publication Plotting, Pre-Save Canvas Audit & Replay Script (`scripts/sciviz_kit.py`)**:
-   - **Dual-Mode**: Import scoped `style_context()` + 9 archetypes directly inside a custom `/app/output/reproduce_figures.py` **OR** run declaratively via `--job plot_job.json --emit-repro-script /app/output/reproduce_figures.py`.
-   - **Pre-Save Live Canvas Inspector ("Eyes for Text-Only Agents")**: Calls `fig.canvas.draw()` before export to detect text-to-text bounding-box collisions, canvas-edge clipping, sub-minimum font sizes/line widths, and missing TrueType glyphs (tofu `□□□` prevention via `FT2Font.get_charmap()`).
-   - **Perceptual & Scientific Rigor**: WCAG 2.2 on-white verified `okabe_tol_wcag` palette (`>= 3.0:1` contrast, high Machado CVD $\Delta E$, grayscale $\Delta L^* \ge 11$ for primary 3 groups) paired with redundant markers/linestyles/hatches; gap-aware time series (never silently bridges missing dates); collision-free PCA loading labels; horizontal z-score forest profiles; square lower-$r$/upper-stars correlation heatmaps; exact physical journal mm dimensions (`layout="constrained"`, `bbox_inches=None`).
-   - **Multi-Format Deliverables**: PNG ($\ge 300$ dpi) + TrueType PDF (`pdf.fonttype=42`) + editable SVG (`svg.fonttype="none"`) + 4-panel rendered CVD/Grayscale proof sheet (`*_cvd_proof.png`) + `.spec.json` + standalone EN/ZH `.caption.md`.
-3. **Step 3 — Universal Audit & Zero-Typo Contract Packaging (`scripts/audit_deliverables.py`, `scripts/build_result_contract.py`)**:
-   - Works on both `.spec.json` figures (recomputing plotted stats from raw CSV/SQLite across 8 archetypes within `1e-4`) AND arbitrary standalone PNG/PDF/SVG files (`--image`).
-   - Pure-Python PDF `/TrueType` vs `/Type3` & MediaBox mm inspector + SVG `<text>` & viewBox inspector + PNG DPI/pixel/border-clipping inspector + WCAG/Machado CVD audit.
-   - Deterministically builds `/app/output/result.json` (100% `output_contract` coverage, SHA-256 provenance, zero credentials) + `/app/output/tables/summary_statistics.csv`.
+1. **Stage 0 (`scripts/inspect_case.py`)**: Inspects `/input/case.json`, `task.md`, `environment/resources.yaml`, all input data/SQLite files, Python packages, and TrueType/CJK fonts; locks in `case_id` and `output_contract` with an early honest checkpoint.
+2. **Stage 1 (`scripts/data_profiler.py`)**: Performs read-only forensic profiling of CSV/TSV/JSON/JSONL/Excel/SQLite inputs — SHA-256 provenance, exact duplicates with 0-based indices, missing values, numeric/string sentinels (`-999`, `N/A`), mixed-type tokens, IQR & MAD outliers, scale-disparity ratios (`>10x`/`>100x`), Shapiro-Wilk normality, Levene homoscedasticity, pairwise Pearson/Spearman correlations, and logged read-only SQLite queries.
+3. **Stage 2 (`scripts/chart_advisor.py`)**: Deterministic chart-selection and encoding advisor that pairs ranked chart recommendations with **explicitly rejected anti-patterns**, assumption-gated statistical test selection, scale transformation guidance, and journal column presets.
+4. **Stage 3 (`scripts/pub_plot_kit.py`)**: Reusable publication plotting library and declarative CLI runner featuring Okabe-Ito / Cividis / RdBu_r palettes + redundant grayscale-safe markers/linestyles/hatches, TrueType vector font embedding (`pdf.fonttype=42`, `svg.fonttype="none"`), CJK font auto-detection with honest fallback, exact statistics + Simpson's paradox detection, dual vector (SVG/PDF) + raster (PNG >= 300 dpi) export, machine-readable `.spec.json`, and standalone bilingual (EN/ZH) caption synthesis.
+5. **Stage 4 (`scripts/verify_and_audit.py`)**: Programmatic auditor checking (a) source-to-figure numeric equality within `1e-5`, (b) bar zero-baseline compliance, units, error-bar definitions, sample sizes, and captions, (c) Machado (2009) linearized-sRGB Deuteranopia/Protanopia/Tritanopia + Rec.709 Grayscale CIELAB $\Delta E_{76}$ discriminability, (d) PNG DPI, journal column width, ink coverage, and 2px border-clipping, and (e) `result.json` `output_contract` compliance and secret-leak hygiene.
 
 ---
 
-## 2. Directory Layout (28 Pure UTF-8 Text Files)
+## 2. Directory Layout
 
 ```text
 .
-├── SKILL.md                                 # Agent entrypoint (valid YAML frontmatter + full API/JSON schema)
+├── SKILL.md                                 # Agent entrypoint (valid YAML frontmatter)
 ├── SUBMISSION.md                            # Submission summary (好任务 / 好作品 / 好效果)
 ├── README.md                                # Full documentation (this file)
-├── GITHUB_URL.txt                           # Public GitHub repository link
-├── assets/
-│   ├── nature_single.mplstyle               # Drop-in Nature 1-col (89 mm) stylesheet
-│   ├── nature_double.mplstyle               # Drop-in Nature 2-col (183 mm) stylesheet
-│   ├── science_double.mplstyle              # Drop-in Science 2-col (184 mm) stylesheet
-│   ├── ieee_double.mplstyle                 # Drop-in IEEE 2-col (181.9 mm) stylesheet
-│   └── palettes.py                          # Importable WCAG-verified Okabe-Tol palettes & redundant cues
 ├── scripts/
 │   ├── __init__.py
-│   ├── case_intake_and_profile.py           # Step 1: All-in-one intake, profiler, sensitivity & advisor
-│   ├── sciviz_kit.py                        # Step 2: Scoped style engine, 9 archetypes, live canvas auditor & exporter
-│   ├── audit_deliverables.py                # Step 3: Universal PNG/PDF/SVG, WCAG/CVD, source-truth & contract auditor
-│   └── build_result_contract.py             # Step 3b: Deterministic result.json & summary CSV packager
+│   ├── inspect_case.py                      # Stage 0: Case & environment intake
+│   ├── data_profiler.py                     # Stage 1: Tabular & SQLite forensic profiler
+│   ├── chart_advisor.py                     # Stage 2: Chart, encoding & stat advisor
+│   ├── pub_plot_kit.py                      # Stage 3: Publication plot toolkit & CLI
+│   ├── verify_and_audit.py                  # Stage 4: Consistency, CVD/grayscale & contract auditor
+│   └── self_test.py                         # Synthetic end-to-end verification suite
 ├── references/
 │   ├── chart_selection_matrix.md
 │   ├── statistical_annotations_guide.md
-│   ├── accessibility_and_export.md
-│   └── harbor_runtime_contract.md
+│   ├── accessibility_and_readability.md
+│   ├── publication_export_specs.md
+│   └── harbor_output_contract.md
 ├── templates/
-│   ├── journal_presets.json                 # Dated physical width/font specs for 11 journal/report presets
-│   ├── palettes.json
-│   ├── result_contract_template.json
-│   └── caption_template.md
-├── examples/
-│   ├── minimal_example_input.csv            # 30-row synthetic toy CSV (1 missing + 1 exact duplicate)
-│   ├── run_minimal_example.md               # Complete 3-step CLI walkthrough
-│   └── example_output_summary.json          # Explicitly labeled illustrative example output
-└── benchmark/
-    ├── rubric_20checks.json                 # Reusable 20-check (100-pt) scientific visualization rubric
-    ├── run_ablation_benchmark.py            # Reproducible 6-case Baseline vs Skill v2.0 ablation + negative tests
-    └── BENCHMARK_REPORT.md                  # Honest local synthetic ablation report & tool value-boundary matrix
+│   ├── journal_presets.json                 # Nature/Science/Cell/IEEE/PLOS/Report specs
+│   ├── palettes.json                        # Colorblind-safe & grayscale-redundant palettes
+│   ├── result_contract_template.json        # Structured result.json template
+│   └── caption_template.md                  # Standalone EN/ZH caption specification
+└── examples/
+    ├── minimal_example_input.csv            # 30-row synthetic example with missing & duplicate
+    ├── run_minimal_example.md               # Step-by-step CLI invocation guide
+    └── example_output_summary.json          # Clearly marked illustrative example output
 ```
 
 ---
 
-## 3. Dependencies & Installation
+## 3. Requirements & Installation
 
-- **Python**: `>= 3.9` (verified on Python `3.12` + Matplotlib `3.11`).
-- **Required (`scientific-python` preinstalled)**: `numpy`, `pandas`, `matplotlib`, built-in `sqlite3`.
-- **Optional (graceful degradation if absent)**:
-  - `scipy` — exact Shapiro-Wilk, Levene, $t$/ANOVA/Kruskal-Wallis/Mann-Whitney $p$-values (clean NumPy fallback if absent).
-  - `Pillow` — PNG pixel ink/clipping audit and 4-panel CVD visual proof sheet (pure-stdlib PNG header fallback if absent).
-  - `openpyxl` — only required for `.xlsx` files.
+- **Python**: `>= 3.9` (tested on Python 3.12).
+- **Required packages** (preinstalled in `scientific-python` environments):
+  - `numpy >= 1.24`
+  - `pandas >= 2.0`
+  - `matplotlib >= 3.7`
+  - Built-in `sqlite3`
+- **Optional packages (graceful fallback if absent)**:
+  - `scipy >= 1.10` — enables Shapiro-Wilk, Levene, exact Student/Welch/ANOVA/Kruskal-Wallis/Mann-Whitney $p$-values, and exact $t$-distribution quantiles (falls back cleanly to NumPy statistics + analytic $t$ approximation if absent).
+  - `Pillow >= 9.0` — enables rendered PNG pixel ink-ratio and border-clipping inspection (falls back cleanly to pure-stdlib PNG `IHDR`/`pHYs` DPI & dimension inspection if absent).
+  - `openpyxl` — only needed if ingesting `.xlsx` files.
+
+Install locally if needed:
 
 ```bash
 pip install numpy pandas matplotlib scipy pillow
 ```
 
-### Drop-in Reusable Stylesheets (for any external Python script)
-
-```python
-import matplotlib.pyplot as plt
-plt.style.use("assets/nature_double.mplstyle")
-```
-
 ---
 
-## 4. Local Verification & Reproducible Ablation Benchmark
+## 4. Local Self-Verification
 
-Run the 6-case synthetic Baseline vs. Skill v2.0 controlled ablation + negative defect regression suite:
+Run the self-contained synthetic verification suite (creates temporary synthetic datasets in a scratch directory, tests all 6 chart archetypes, SQLite read-only logging, CJK handling, and negative defect detection):
 
 ```bash
-python3 benchmark/run_ablation_benchmark.py --keep-dir /tmp/sciviz_v2_bench
+python3 scripts/self_test.py
 ```
 
-See [`examples/run_minimal_example.md`](./examples/run_minimal_example.md) for a 3-command minimal example and [`benchmark/BENCHMARK_REPORT.md`](./benchmark/BENCHMARK_REPORT.md) for full verified results and value-boundary analysis.
+To also inspect rendered test PNG/SVG/PDF files in a specific directory:
+
+```bash
+python3 scripts/self_test.py --keep-dir /tmp/sciviz_selftest_out
+```
+
+See [`examples/run_minimal_example.md`](./examples/run_minimal_example.md) for a minimal 4-command walkthrough on a synthetic 30-row dataset.
 
 ---
 
-## 5. Applicable Scope, Limitations & Troubleshooting
+## 5. Applicable Scope, Known Limitations & Troubleshooting
 
-- **Applicable Scope**: Scientific CSV/TSV/JSON/JSONL/Excel/Parquet tables and read-only SQLite databases; distribution comparisons, bivariate/multivariate regressions, correlation matrices, gap-aware time series, high-cardinality rankings, small-$n$ replicates, and multi-scale high-dimensional profiles.
-- **Explicit Out-of-Scope**: Experimental design, novel estimator theory, full manuscript writing, interactive web dashboards (use Plotly/Altair), 3D volumetric rendering, or microscopy/gel photographic retouching.
-- **Known Environment Limits**:
-  - In minimal Linux containers without CJK TrueType fonts, Chinese canvas text would render as `□□□` tofu boxes; `case_intake_and_profile.py` and `audit_live_figure()` detect this automatically, log `CJK_FONT_MISSING`, and guide clean English plot labels paired with bilingual captions and verbatim column dictionaries.
-  - Automated checks verify objective metrics (DPI, physical mm width, Type 42 PDF, WCAG/CVD math, source-to-figure numeric equality, canvas collisions) but do not replace checking live target-journal author instructions prior to camera-ready upload.
-- **Maintenance & Credits**: Design informed by published perceptual visualization research (Cleveland & McGill; Okabe & Ito; Paul Tol; Machado et al. 2009; WCAG 2.2) and open-source scientific skill patterns (including scoped styling and non-overclaiming principles popularized by K-Dense `scientific-agent-skills`, MIT). Maintained at `https://github.com/wangjiahuan-c/scientific-data-visualization`.
+### Applicable Scope
+- Tabular scientific datasets (CSV, TSV, JSON, JSONL, Excel, Parquet) and relational SQLite databases.
+- Statistical comparison, distribution analysis, bivariate/multivariate correlation & regression, ordered/temporal trends, categorical composition, and high-dimensional multi-scale profiling (z-score / PCA).
+- Publication targeting Nature, Science, Cell, IEEE, PLOS, or technical reports.
+
+### Explicit Limitations (Out of Scope)
+- Does not design experiments, invent novel estimators, write full scientific papers, or edit photographic/microscopy raster images (e.g., Western blots or microscopy scale-bar segmentation).
+- Extremely large datasets ($> 10^6$ rows) may require SQL aggregation or downsampling prior to scatter rendering (disclosed explicitly in `cleaning_rules`).
+- In minimal Linux containers without CJK TrueType fonts installed, Chinese text cannot be rasterized directly onto Matplotlib canvases without tofu boxes (`□□□`); the Skill detects this automatically, logs `CJK_FONT_MISSING`, and guides fallback to English plot labels paired with bilingual captions and exact column-name dictionaries.
+
+### Troubleshooting
+- **UTF-8 BOM JSON errors**: All CLI tools decode JSON using `utf-8-sig` to tolerate BOM headers.
+- **`verify_and_audit.py` returns `FAIL`**: Read the `actionable_fixes` array in stdout/JSON — each entry pinpoints the exact panel or `result.json` field that failed (e.g., truncated bar baseline, missing unit, numeric mismatch, missing `case_id`, or low CVD $\Delta E$).
+- **SQLite locked or write-protected**: All SQLite access uses strict read-only URI mode (`?mode=ro`) and never attempts to write to `/input`.

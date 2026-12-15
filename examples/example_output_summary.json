@@ -1,51 +1,73 @@
 {
   "is_example": true,
-  "example_notice": "Illustrative verified output generated from examples/minimal_example_input.csv (30 synthetic rows). Not a formal evaluation case or platform benchmark result.",
-  "case_id": "minimal_example_input.csv",
+  "example_notice": "ILLUSTRATIVE MINIMAL EXAMPLE ONLY (generated from examples/minimal_example_input.csv). Not a formal evaluation case output.",
+  "case_id": "minimal_synthetic_example",
   "status": "completed",
-  "detected_anomalies": [
-    "MISSING_VALUES: response_u_ml has 1/30 (3.33%) missing value (sample S18).",
-    "EXACT_DUPLICATES: 1 exact duplicate extra row (S29 repeated at 0-based index 29); raw rows retained with sensitivity disclosed."
+  "sources": [
+    {
+      "path": "examples/minimal_example_input.csv",
+      "sha256": "7fbd405fc5f58edc6c4ae8a0ec313af44c1b9c98b374620fa6c0f0964aa7f7da",
+      "format": "csv",
+      "raw_rows": 30,
+      "raw_columns": 5
+    }
   ],
-  "group_summaries": {
-    "Control": {"n": 10, "mean": 12.64, "sd": 0.745654, "median": 12.65, "iqr": 0.9},
-    "Low_Dose": {"n": 9, "mean": 19.377778, "sd": 1.044961, "median": 19.3, "iqr": 1.2},
-    "High_Dose": {"n": 10, "mean": 30.74, "sd": 1.613967, "median": 30.9, "iqr": 1.875}
-  },
-  "statistical_tests": {
-    "omnibus": {"test": "Kruskal-Wallis H", "p_value": 3.91e-06},
-    "pairwise_adjustment": "Benjamini-Hochberg FDR (all 3 pairs p_adj = 0.0003, ***)"
-  },
-  "export_and_canvas_audit": {
-    "overall_status": "PASS",
-    "png_dpi": 300.0,
-    "png_width_mm": 89.0,
-    "png_height_mm": 74.0,
-    "pdf_width_mm": 89.0,
-    "pdf_truetype_embedded": true,
-    "pdf_type3_detected": false,
-    "svg_editable_text_nodes": 20,
-    "canvas_collisions": 0,
-    "canvas_clipped": 0,
-    "canvas_missing_glyphs": 0,
-    "border_ink_ratios": {"top": 0.0, "bottom": 0.0, "left": 0.0, "right": 0.0}
-  },
-  "accessibility_audit": {
-    "palette": ["#006BA4", "#C87A00", "#882255"],
-    "wcag_on_white": {"#006BA4": 5.77, "#C87A00": 3.37, "#882255": 8.73},
-    "min_delta_e": {
-      "normal": 61.35,
-      "deuteranopia": 41.18,
-      "protanopia": 27.35,
-      "tritanopia": 27.37,
-      "grayscale": 11.17
+  "data_hygiene_summary": {
+    "missing_values": {
+      "response_u_ml": 1,
+      "affected_sample": "S18 (Low_Dose)"
     },
-    "redundant_markers": ["o", "s", "^"],
-    "cvd_proof_sheet_generated": true
+    "exact_duplicates": {
+      "extra_duplicate_rows": 1,
+      "affected_sample": "S29 (High_Dose, 0-based index 29)"
+    },
+    "handling_policy": "Missing value excluded from response_u_ml summary with explicit count disclosure; exact duplicate retained in primary distribution and disclosed in caption."
   },
-  "source_to_figure_consistency": {
+  "visualization_decision": {
+    "selected_chart_type": "box_plus_jitter_and_mean_ci95",
+    "rejected_chart_types": [
+      {
+        "chart_type": "bar_sem_dynamite_plot",
+        "reason": "Conceals distribution shape, sample size, and duplicates."
+      },
+      {
+        "chart_type": "pie_chart",
+        "reason": "Inappropriate for continuous measurement distributions across groups."
+      }
+    ],
+    "export_spec": {
+      "journal_preset": "nature_single",
+      "target_width_mm": 89.0,
+      "actual_width_mm": 89.9,
+      "dpi": 300.0,
+      "formats": ["png", "svg", "pdf"]
+    }
+  },
+  "statistical_summary": {
+    "omnibus_test": "Kruskal-Wallis H test",
+    "statistic": 24.9,
+    "p_value": 3.91e-06,
+    "pairwise_method": "Mann-Whitney U test with Benjamini-Hochberg FDR adjustment",
+    "group_sample_sizes": {
+      "Control": 10,
+      "Low_Dose": 9,
+      "High_Dose": 10
+    }
+  },
+  "audit_verification": {
+    "overall_status": "PASS",
+    "vector_export_verified": true,
     "checked_numeric_metrics": 6,
     "max_abs_diff": 0.0,
-    "standalone_replay_exit_code": 0
-  }
+    "border_clipping_detected": false,
+    "palette_min_delta_e": {
+      "normal": 70.12,
+      "deuteranopia": 55.69,
+      "protanopia": 51.56,
+      "tritanopia": 16.97,
+      "grayscale": 11.77
+    },
+    "has_redundant_encoding": true
+  },
+  "example_caption_en": "Example Figure 1. Synthetic Treatment Response Comparison (Minimal Example). Source: minimal_example_input.csv (SYNTHETIC EXAMPLE, 30 raw rows). (A) distribution_compare showing Enzyme Response (U/mL) vs Treatment Group (Control: n=10, Low_Dose: n=9, High_Dose: n=10). Boxes span IQR (Q1-Q3) with median bar and 1.5xIQR whiskers; diamonds show mean +/- 95% CI; overlaid points are raw observations. Colorblind-safe Okabe-Ito palette paired with distinct marker shapes. Kruskal-Wallis H test (H=24.9, p=3.91e-06); pairwise Mann-Whitney U with BH-FDR adjustment (*** p<0.001, ** p<0.01, * p<0.05). Data hygiene: 1 missing value (S18) excluded; 1 exact duplicate row (S29) retained and disclosed."
 }
