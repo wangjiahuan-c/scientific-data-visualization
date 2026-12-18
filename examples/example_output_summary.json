@@ -6,7 +6,7 @@
   "sources": [
     {
       "path": "examples/minimal_example_input.csv",
-      "sha256": "7fbd405fc5f58edc6c4ae8a0ec313af44c1b9c98b374620fa6c0f0964aa7f7da",
+      "sha256": "0bd4facc45e2ece96260eb718a1c7ccb00f9327f4d7c51dfbe18d846eb30ece1",
       "format": "csv",
       "raw_rows": 30,
       "raw_columns": 5
@@ -38,7 +38,7 @@
     "export_spec": {
       "journal_preset": "nature_single",
       "target_width_mm": 89.0,
-      "actual_width_mm": 89.9,
+      "actual_width_mm": 91.0,
       "dpi": 300.0,
       "formats": ["png", "svg", "pdf"]
     }
@@ -57,7 +57,7 @@
   "audit_verification": {
     "overall_status": "PASS",
     "vector_export_verified": true,
-    "checked_numeric_metrics": 6,
+    "checked_numeric_metrics": 19,
     "max_abs_diff": 0.0,
     "border_clipping_detected": false,
     "palette_min_delta_e": {

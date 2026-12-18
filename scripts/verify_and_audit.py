@@ -21,7 +21,7 @@ Checks performed:
 4. Perceptual accessibility (Machado 2009 severity=1.0 linearized-sRGB CVD simulation for
    Deuteranopia, Protanopia, Tritanopia + Rec.709 Grayscale -> D65 CIELAB Delta-E76 pairwise
    discriminability + redundant encoding verification);
-5. Pixel readability (via Pillow + NumPy when installed, with pure-stdlib PNG header fallback):
+5. Pixel readability (complete PNG validation requires Pillow and NumPy):
    blank/over-dense ink ratio, white print canvas check, and 2px border-clipping detection;
 6. Harbor output_contract & secret hygiene: checks result.json required fields, case_id, referenced
    paths, honest status/sources/anomalies/uncertainty/change_records, and zero leaked API keys.
@@ -33,7 +33,7 @@ import hashlib
 import json
 import math
 import re
-import sqlite3
+import xml.etree.ElementTree as ET
 import struct
 import sys
 from datetime import datetime, timezone
@@ -93,21 +93,26 @@ CVD_MATRICES: Dict[str, np.ndarray] = {
 }
 
 SECRET_PATTERNS = [
-    re.compile(r"sk-[A-Za-z0-9]{20,}"),
-    re.compile(r"ghp_[A-Za-z0-9]{20,}"),
-    re.compile(r"asp_[A-Za-z0-9_-]{16,}"),
-    re.compile(r"AKIA[0-9A-Z]{16}"),
-    re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}"),
+    re.compile(r"(?<![\w-])sk-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"(?<!\w)ghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"(?<!\w)asp_[A-Za-z0-9_-]{16,}"),
+    re.compile(r"(?<!\w)AKIA[0-9A-Z]{16}"),
+    re.compile(r"(?<!\w)Bearer\s+[A-Za-z0-9._-]{20,}", re.I),
 ]
 
-N_CLAIM_RE = re.compile(r"(?<![A-Za-z0-9_])([nN])\s*=\s*(\d+)\b")
-GROUP_N_LABEL_RE = re.compile(r"^(.*?)(?:[\s\n]*[\(\[,;:]\s*n\s*=\s*(\d+)\s*[\)\]]?)\s*$", re.IGNORECASE)
+_COUNT = r"(?:\d{1,3}(?:,\d{3})+|\d+)"
+_N_PREFIX = r"(?<![A-Za-z0-9_])([nN])\s*[=＝]\s*"
+N_CLAIM_RE = re.compile(_N_PREFIX + rf"({_COUNT})(?![\dA-Za-z_]|[.,，]\d|\s+\d)")
+GROUP_N_LABEL_RE = re.compile(
+    rf"^(.*?)\s*[\(\[（,，;；:：]\s*n\s*[=＝]\s*({_COUNT})\s*(?:例|人)?\s*[\)\]）]?\s*$", re.I | re.S
+)
 MATHTEXT_SEG_RE = re.compile(r"(?<!\\)\$[^$]+(?<!\\)\$")
 
 AUXILIARY_LEGEND_PREFIXES = (
     "pooled ols",
     "ols fit",
     "ols trend",
+    "ols (",
     "linear fit",
     "regression",
     "95% ci",
@@ -153,7 +158,7 @@ def _strip_group_n(label: str) -> Tuple[str, Optional[int]]:
     s = str(label or "").strip()
     m = GROUP_N_LABEL_RE.match(s)
     if m:
-        return m.group(1).strip(), int(m.group(2))
+        return m.group(1).strip().replace("\n", " "), int(m.group(2).replace(",", ""))
     return s, None
 
 
@@ -407,6 +412,10 @@ def check_figure_text_glyphs(fig: Any) -> Dict[str, Any]:
         if not ax.get_visible():
             continue
         all_texts.append((f"ax[{ax_idx}].title", ax.title))
+        for side in ("_left_title", "_right_title"):
+            st = getattr(ax, side, None)
+            if st is not None:
+                all_texts.append((f"ax[{ax_idx}].title_{side[1:]}", st))
         all_texts.append((f"ax[{ax_idx}].xlabel", ax.xaxis.label))
         all_texts.append((f"ax[{ax_idx}].ylabel", ax.yaxis.label))
         for ti, t in enumerate(ax.get_xticklabels()):
@@ -566,24 +575,31 @@ def extract_axes_rendered_objects(
     def _scan_text(locator: str, txt: str, is_tick_or_legend: bool = False) -> None:
         if not txt or not str(txt).strip():
             return
-        if is_tick_or_legend:
-            grp, grp_n = _strip_group_n(txt)
-            if grp_n is not None:
-                text_n_claims.append(
-                    {"locator": locator, "scope": "group", "group": grp, "n": grp_n, "raw_text": txt}
-                )
+        group, count = _strip_group_n(txt)
+        if is_tick_or_legend and count is not None:
+            text_n_claims.append({"locator": locator, "scope": "group", "group": group, "n": count, "raw_text": txt})
         else:
-            for m in N_CLAIM_RE.finditer(txt):
-                sym, val = m.group(1), int(m.group(2))
-                scope = "total" if sym == "N" else "mentioned"
-                text_n_claims.append(
-                    {"locator": locator, "scope": scope, "group": None, "n": val, "raw_text": txt[:120]}
-                )
+            for start in re.finditer(_N_PREFIX, txt):
+                m = N_CLAIM_RE.match(txt, start.start())
+                if not m:
+                    text_n_claims.append({"locator": locator, "scope": "invalid", "raw_text": txt[:120]})
+                    continue
+                total = m[1] == "N" or re.search(r"(?:\btotal|总体|合计|总计|共)\s*$", txt[:m.start()], re.I)
+                scope = "total" if total else "mentioned"
+                text_n_claims.append({"locator": locator, "scope": scope, "group": None,
+                                      "n": int(m[2].replace(",", "")), "raw_text": txt[:120]})
         ek = _parse_error_bar_kind(txt)
         if ek and ek != "none":
             on_figure_error_kinds.append({"locator": locator, "kind": ek, "raw_text": txt[:120]})
 
-    _scan_text("title", ax.get_title(), is_tick_or_legend=False)
+    titles = {}
+    for side, artist in (("center", ax.title), ("left", ax._left_title), ("right", ax._right_title)):
+        if artist.get_visible() and artist.get_text().strip():
+            titles[side] = artist.get_text()
+            _scan_text(f"title.{side}", artist.get_text())
+    sup = getattr(fig_obj, "_suptitle", None)
+    if sup is not None and sup.get_visible():
+        _scan_text("suptitle", sup.get_text())
     for i, lbl in enumerate(xticklabels):
         _scan_text(f"xtick[{i}]", lbl, is_tick_or_legend=True)
     for i, lbl in enumerate(yticklabels):
@@ -778,8 +794,8 @@ def extract_axes_rendered_objects(
                 "all_y_positive": bool(np.all(yv > 0)),
             }
             if pts.shape[0] <= 2000:
-                rec["x_values"] = [round(float(v), 7) for v in xv]
-                rec["y_values"] = [round(float(v), 7) for v in yv]
+                rec["x_values"] = xv.tolist()
+                rec["y_values"] = yv.tolist()
             else:
                 rec["y_quantiles"] = [round(float(v), 7) for v in np.percentile(yv, [0, 10, 25, 50, 75, 90, 100])]
             scatter_series.append(rec)
@@ -796,10 +812,10 @@ def extract_axes_rendered_objects(
                 verts = verts[np.isfinite(verts[:, 0]) & np.isfinite(verts[:, 1])]
                 if verts.shape[0] < 4:
                     continue
-                # Group vertices by rounded x to recover upper/lower fill_between envelopes
+                # fill_between uses the same abscissae on both boundaries.
                 by_x: Dict[float, List[float]] = {}
                 for vx, vy in verts:
-                    xk = round(float(vx), 7)
+                    xk = float(vx)
                     by_x.setdefault(xk, []).append(float(vy))
                 for xk in sorted(by_x.keys()):
                     ys = by_x[xk]
@@ -862,14 +878,16 @@ def extract_axes_rendered_objects(
         lines_out.append(
             {
                 "label": raw_lbl,
+                "gid": ln.get_gid(),
+                "finite": bool(mask.all()),
                 "group_name": grp_name,
                 "claimed_n": grp_n,
                 "color_hex": _to_hex_safe(ln.get_color()),
                 "marker": str(ln.get_marker()) if ln.get_marker() not in (None, "", "None") else None,
                 "linestyle": str(ln.get_linestyle()),
                 "n_points": int(xd.size),
-                "x_values": [round(float(v), 7) for v in xd[:500]],
-                "y_values": [round(float(v), 7) for v in yd[:500]],
+                "x_values": xd[:500].tolist(),
+                "y_values": yd[:500].tolist(),
                 "all_x_positive": bool(np.all(xd > 0)),
                 "all_y_positive": bool(np.all(yd > 0)),
             }
@@ -950,12 +968,24 @@ def extract_axes_rendered_objects(
             w_mm = round((ax_bbox.width / dpi_cur) * MM_PER_INCH, 2)
             h_mm = round((ax_bbox.height / dpi_cur) * MM_PER_INCH, 2)
             collapsed = bool(w_mm < 15.0 or h_mm < 15.0)
+            collisions = []
+            if leg is not None and leg.get_visible():
+                lb = leg.get_window_extent(renderer)
+                for side in titles:
+                    t = ax.title if side == "center" else getattr(ax, f"_{side}_title")
+                    if lb.overlaps(t.get_window_extent(renderer)):
+                        collisions.append(f"legend/title.{side}")
+            brackets = [ln.get_window_extent(renderer) for ln in ax.lines if ln.get_gid() == "significance_bracket"]
+            for t in ax.texts:
+                if t.get_gid() == "significance_label" and any(t.get_window_extent(renderer).overlaps(b) for b in brackets):
+                    collisions.append("significance label/bracket")
             axes_layout = {
                 "evaluated": True,
                 "width_mm": w_mm,
                 "height_mm": h_mm,
                 "collapsed": collapsed,
-                "status": "FAIL" if collapsed else "PASS",
+                "collisions": collisions,
+                "status": "FAIL" if collapsed or collisions else "PASS",
             }
         except Exception as exc:
             axes_layout["error"] = str(exc)
@@ -967,7 +997,8 @@ def extract_axes_rendered_objects(
         "x_lim": x_lim,
         "y_lim": y_lim,
         "axes_layout": axes_layout,
-        "title": ax.get_title(),
+        "title": next(iter(titles.values()), ""),
+        "titles": titles,
         "x_label": ax.get_xlabel(),
         "y_label": ax.get_ylabel(),
         "xticklabels": xticklabels,
@@ -1003,7 +1034,7 @@ def extract_figure_rendered_objects(
 
 
 # ---------------------------------------------------------------------------
-# PNG Header, tEXt Provenance & Pixel Inspection (Pillow + pure-stdlib fallback)
+# PNG Header, tEXt Provenance & Pixel Inspection
 # ---------------------------------------------------------------------------
 
 def parse_png_header_stdlib(png_path: Path) -> Dict[str, Any]:
@@ -1043,7 +1074,20 @@ def parse_png_header_stdlib(png_path: Path) -> Dict[str, Any]:
     }
 
 
-def audit_png_image(
+def audit_png_image(png_path: Path, *args, **kwargs) -> Dict[str, Any]:
+    if Image is None:
+        msg = "PNG_UNVERIFIED: Pillow is required for complete PNG verification."
+        return {"status": "FAIL", "failures": [msg], "hard_failures": [msg], "warnings": []}
+    try:
+        with Image.open(png_path) as im:
+            im.verify()
+        return _inspect_png(png_path, *args, **kwargs)
+    except (OSError, ValueError, SyntaxError, struct.error, Image.DecompressionBombError) as exc:
+        msg = f"PNG_INVALID: {exc}"
+        return {"status": "FAIL", "error": msg, "failures": [msg], "hard_failures": [msg], "warnings": []}
+
+
+def _inspect_png(
     png_path: Path,
     target_dpi: int = 300,
     target_width_mm: Optional[float] = None,
@@ -1052,12 +1096,11 @@ def audit_png_image(
     expected_plot_data_sha256: Optional[str] = None,
 ) -> Dict[str, Any]:
     if not png_path.is_file():
-        return {"status": "FAIL", "error": f"PNG file missing: {png_path}", "failures": [f"PNG file missing: {png_path}"], "warnings": []}
+        raise ValueError(f"PNG file missing: {png_path}")
 
     hdr = parse_png_header_stdlib(png_path)
     if not hdr.get("valid_png"):
-        err = hdr.get("error", "Invalid PNG")
-        return {"status": "FAIL", "error": err, "failures": [err], "warnings": []}
+        raise ValueError(hdr.get("error", "Invalid PNG"))
 
     dpi_x = hdr.get("dpi_x")
     dpi_y = hdr.get("dpi_y")
@@ -1090,7 +1133,8 @@ def audit_png_image(
 
     if Image is not None:
         with Image.open(png_path) as im:
-            rgb = im.convert("RGB")
+            rgba = im.convert("RGBA")
+            rgb = Image.alpha_composite(Image.new("RGBA", im.size, "white"), rgba).convert("RGB")
             if dpi_x is None and "dpi" in im.info:
                 d = im.info["dpi"]
                 dpi_x, dpi_y = round(float(d[0]), 1), round(float(d[1]), 1)
@@ -1119,8 +1163,8 @@ def audit_png_image(
                     "right": round(right_edge, 4),
                 },
             }
-            if ink_ratio < 0.005:
-                failures.append(f"Image appears nearly blank (ink_ratio={ink_ratio:.5f}).")
+            if ink_ratio < 0.005 or np.ptp(lum) < 0.02:
+                raise ValueError(f"Image appears nearly blank (ink_ratio={ink_ratio:.5f}).")
             elif ink_ratio > 0.85:
                 warnings.append(f"Image has very high ink coverage ({ink_ratio:.3f}); check whitespace/background.")
             if not dark_ink_exists:
@@ -1168,28 +1212,14 @@ def audit_png_image(
 # ---------------------------------------------------------------------------
 
 def _load_source_df(source_path: Path, table: Optional[str] = None, sql: Optional[str] = None) -> pd.DataFrame:
-    ext = source_path.suffix.lower()
-    if ext in (".db", ".sqlite", ".sqlite3"):
-        uri = f"file:{source_path.resolve().as_posix()}?mode=ro"
-        conn = sqlite3.connect(uri, uri=True)
-        try:
-            if sql:
-                return pd.read_sql_query(sql, conn)
-            if not table:
-                cur = conn.cursor()
-                tbls = [r[0] for r in cur.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").fetchall()]
-                if not tbls:
-                    raise ValueError("No tables in SQLite DB")
-                table = tbls[0]
-            quoted = '"' + table.replace('"', '""') + '"'
-            return pd.read_sql_query(f"SELECT * FROM {quoted}", conn)
-        finally:
-            conn.close()
-    elif ext == ".tsv":
-        return pd.read_csv(source_path, sep="\t")
-    elif ext == ".json":
-        return pd.read_json(source_path)
-    return pd.read_csv(source_path)
+    if __package__:
+        from .pub_plot_kit import load_source_dataframe
+    else:
+        from pub_plot_kit import load_source_dataframe
+    config = {"path": str(source_path), "sql": sql}
+    if table is not None:
+        config["table"] = table
+    return load_source_dataframe(config)[0]
 
 
 def _apply_panel_filter(df: pd.DataFrame, panel: Dict[str, Any]) -> pd.DataFrame:
@@ -1425,6 +1455,69 @@ def _check_legend_color_to_group_consistency(
     return checked
 
 
+def _verify_ols(panel, sub, failures, evidence):
+    """Rebuild each requested fit from source rows and the actual axis scales."""
+    ro = panel.get("rendered_objects") or {}
+    ps = panel["plotted_statistics"]
+    ft = ps.get("ols_fit_transform") or {}
+    xcol, ycol, gcol = panel["x_col"], panel["y_col"], panel.get("group_col")
+    log_x = ro.get("x_scale") == "log" and ro.get("y_scale") == "linear"
+    lines = ro.get("lines", [])
+    expected = {}
+    if panel.get("fit_line", True):
+        if log_x and not (sub[xcol] > 0).all():
+            failures.append("LOG_SCALE_DOMAIN_ERROR: Nonpositive source x in log10 fit.")
+            return 0, 0.0
+        if ft.get("x_transform") != ("log10" if log_x else "linear"):
+            failures.append("OLS_TRANSFORM_MISMATCH: Fit transform disagrees with axes.")
+        expected["ols:pooled"] = sub
+        if panel.get("fit_per_group") and gcol:
+            for group, rows in sub.groupby(gcol):
+                expected[f"ols:group:{group}"] = rows
+    checked, worst = 0, 0.0
+    for key, rows in expected.items():
+        x = rows[xcol].to_numpy(dtype=float)
+        y = rows[ycol].to_numpy(dtype=float)
+        if len(x) < 3 or np.std(x) == 0 or np.std(y) == 0:
+            continue
+        slope, intercept = np.polyfit(np.log10(x) if log_x else x, y, 1)
+        if key == "ols:pooled":
+            params = [ft.get("slope"), ft.get("intercept")]
+            for txt in ro.get("annotations", []):
+                match = re.search(r"\bslope\s*=\s*([^\s/]+)", txt, re.I)
+                if match and match[1] != f"{slope:.3g}":
+                    failures.append("OLS_LABEL_MISMATCH: Displayed slope disagrees with source.")
+        else:
+            group = key.split(":", 2)[2]
+            rec = ps.get("within_group_correlations", {}).get(group, {})
+            params = [rec.get("ols_slope"), rec.get("ols_intercept")]
+        if not np.allclose(np.asarray(params, dtype=float), [slope, intercept], rtol=1e-6, atol=1e-10):
+            failures.append(f"OLS_COEFFICIENT_MISMATCH: {key} slope or intercept differs from source.")
+        found = [ln for ln in lines if ln.get("gid") == key]
+        if len(found) != 1:
+            failures.append(f"OLS_LINE_COUNT: {key} expected once, found {len(found)}.")
+            continue
+        ln = found[0]
+        lx = np.asarray(ln["x_values"], dtype=float)
+        ly = np.asarray(ln["y_values"], dtype=float)
+        if (not ln.get("finite", True) or len(lx) < 2 or lx.shape != ly.shape
+                or not np.isfinite(lx).all() or not np.isfinite(ly).all()
+                or (log_x and np.any(lx <= 0)) or not np.allclose([lx.min(), lx.max()], [x.min(), x.max()], atol=0)):
+            failures.append(f"INVALID_OLS_POINTS: {key} has an invalid domain or nonfinite values.")
+            continue
+        pred = slope * (np.log10(lx) if log_x else lx) + intercept
+        diff = float(np.max(np.abs(ly - pred)))
+        worst = max(worst, diff)
+        checked += 1
+        ok = np.allclose(pred, ly, rtol=1e-6, atol=1e-7)
+        if not ok:
+            failures.append(f"RENDERED_OLS_LINE_MISMATCH: {key} max_diff={diff:.6g}.")
+        evidence.append({"item": "rendered_ols_line", "role": key, "status": "VERIFIED" if ok else "FAILED",
+                         "max_abs_diff": diff, "slope": float(slope), "intercept": float(intercept)})
+    if len(lines) != checked:
+        failures.append(f"OLS_LINE_COUNT: {len(lines)} rendered lines, {checked} verified against source.")
+    return checked, worst
+
 def verify_panel_consistency(
     panel: Dict[str, Any],
     source_df: Optional[pd.DataFrame],
@@ -1511,6 +1604,14 @@ def verify_panel_consistency(
     if rendered:
         # Check rendered axes layout collapse (e.g., constrained_layout squashing multi-column subplots)
         alayout = rendered.get("axes_layout", {})
+        if alayout.get("collisions"):
+            failures.append(f"TEXT_OVERLAP: {alayout['collisions']}")
+        if ctype in ("distribution_compare", "scatter_regression") and rendered.get("y_scale") == "linear":
+            lo, hi = sorted(rendered["y_lim"])
+            endpoints = [s for eb in rendered.get("errorbars", []) for s in eb["segments"] if s["orientation"] == "vertical"]
+            endpoints.extend(s for band in rendered.get("ribbons", []) for s in band["nodes"])
+            if any(s["low"] < lo - 1e-7 or s["high"] > hi + 1e-7 for s in endpoints):
+                failures.append("INTERVAL_CLIPPED: Error bar or confidence band exceeds the visible y-axis.")
         if alayout.get("evaluated"):
             if alayout.get("collapsed"):
                 msg = (
@@ -1576,6 +1677,7 @@ def verify_panel_consistency(
 
     # 2. Direct independent recomputation against source_df (and raw_df)
     if source_df is None:
+        failures.append("SOURCE_UNVERIFIED: Cannot check plotted values without the source table.")
         evidence.append(
             {
                 "item": "source_data_verification",
@@ -1639,8 +1741,15 @@ def verify_panel_consistency(
             if not rendered:
                 return
             for claim in rendered.get("text_n_claims", []):
-                c_n = int(claim["n"])
                 loc = claim["locator"]
+                if claim["scope"] == "invalid":
+                    failures.append(f"INVALID_N_CLAIM: Malformed sample size at {loc}: {claim['raw_text']!r}")
+                    continue
+                if claim["scope"] == "mentioned" or (claim["scope"] == "group" and claim.get("group") not in (expected_group_ns or {})):
+                    warnings.append(f"Ambiguous sample size at {loc}: {claim['raw_text']!r}")
+                    evidence.append({"item": f"rendered_n[{loc}]", "status": "UNVERIFIED"})
+                    continue
+                c_n = int(claim["n"])
                 if claim.get("scope") == "group" and expected_group_ns is not None:
                     grp = str(claim.get("group") or "")
                     if grp in expected_group_ns:
@@ -1666,21 +1775,22 @@ def verify_panel_consistency(
                             evidence.append({"item": f"rendered_n[{loc}]", "status": "VERIFIED", "expected": exp_gn, "observed": c_n})
                 elif claim.get("scope") == "total":
                     checked_metrics += 1
-                    if c_n != expected_total:
-                        if raw_total_rows > expected_total and c_n == raw_total_rows:
+                    target = len(source_df) if loc == "suptitle" else expected_total
+                    if c_n != target:
+                        if raw_total_rows > target and c_n == raw_total_rows:
                             msg = (
                                 f"STALE_PREFILTER_DENOMINATOR: Rendered {loc} displays N={c_n} "
-                                f"(unfiltered raw_rows={raw_total_rows}) instead of post-filter effective N={expected_total}."
+                                f"(unfiltered raw_rows={raw_total_rows}) instead of post-filter effective N={target}."
                             )
                             issue = "stale_prefilter_denominator"
                         else:
-                            msg = f"RENDERED_N_MISMATCH: Rendered {loc} displays N={c_n} vs effective source N={expected_total}."
+                            msg = f"RENDERED_N_MISMATCH: Rendered {loc} displays N={c_n} vs effective source N={target}."
                             issue = "rendered_total_n_mismatch"
                         failures.append(msg)
-                        repair_actions.append({"issue": issue, "locator": loc, "expected_n": expected_total, "observed_n": c_n, "action": f"Fix {loc} N={c_n} -> N={expected_total}."})
-                        evidence.append({"item": f"rendered_N[{loc}]", "status": "FAILED", "expected": expected_total, "observed": c_n, "detail": msg})
+                        repair_actions.append({"issue": issue, "locator": loc, "expected_n": target, "observed_n": c_n, "action": f"Fix {loc} N={c_n} -> N={target}."})
+                        evidence.append({"item": f"rendered_N[{loc}]", "status": "FAILED", "expected": target, "observed": c_n, "detail": msg})
                     else:
-                        evidence.append({"item": f"rendered_N[{loc}]", "status": "VERIFIED", "expected": expected_total, "observed": c_n})
+                        evidence.append({"item": f"rendered_N[{loc}]", "status": "VERIFIED", "expected": target, "observed": c_n})
 
         # ----- Chart-specific independent recomputation & rendered-object cross-checks -----
         if ctype == "distribution_compare":
@@ -1876,20 +1986,10 @@ def verify_panel_consistency(
                                 else:
                                     evidence.append({"item": "rendered_scatter_coords", "status": "VERIFIED", "detail": f"{total_plotted_pts} rendered points align with source data."})
 
-                    # Verify rendered OLS fit line if present
-                    if len(sub) >= 3 and np.std(xv) > 0:
-                        src_slope, src_int = np.polyfit(xv, yv, 1)
-                        for ln in rendered.get("lines", []):
-                            if "ols" in ln.get("label", "").lower() and ln.get("x_values") and ln.get("y_values"):
-                                lx = np.asarray(ln["x_values"], dtype=float)
-                                ly = np.asarray(ln["y_values"], dtype=float)
-                                ldiff = float(np.max(np.abs(ly - (src_slope * lx + src_int))))
-                                max_abs_diff = max(max_abs_diff, ldiff)
-                                checked_metrics += 1
-                                if ldiff > max(1e-3, 1e-2 * max(1.0, float(np.std(yv)))):
-                                    failures.append(f"RENDERED_OLS_LINE_MISMATCH: Rendered OLS line deviates from source fit (max_diff={ldiff:.5f}).")
-                                else:
-                                    evidence.append({"item": "rendered_ols_line", "status": "VERIFIED", "detail": f"Rendered OLS curve matches source regression (max_diff={ldiff:.2e})."})
+                if "fit_line" in panel or ps.get("ols_fit_transform"):
+                    count, diff = _verify_ols(panel, sub, failures, evidence)
+                    checked_metrics += count
+                    max_abs_diff = max(max_abs_diff, diff)
 
         elif ctype == "correlation_heatmap":
             feats = panel.get("features", [])
@@ -1897,6 +1997,7 @@ def verify_panel_consistency(
             if feats and all(f in eff_df.columns for f in feats):
                 sub_f = eff_df[feats].apply(pd.to_numeric, errors="coerce")
                 _verify_total_n(len(sub_f), "correlation_heatmap")
+                _verify_rendered_text_n_claims(len(sub_f))
                 corr_df = sub_f.corr(method=method)
                 if "correlation_matrix_pairs" in ps:
                     for key, plotted_v in ps["correlation_matrix_pairs"].items():
@@ -2262,6 +2363,7 @@ def verify_panel_consistency(
         else:
             # Generic fallback when chart_type is custom/unknown: still check total_n against source_df!
             _verify_total_n(len(eff_df), ctype or "generic")
+            _verify_rendered_text_n_claims(len(eff_df))
 
         # 3. ZERO-CHECK HONESTY GUARD: NEVER return PASS if 0 plotted numeric values were verified!
         # Note: _verify_total_n alone is NOT enough if plotted_statistics AND rendered_objects are both empty!
@@ -2373,14 +2475,67 @@ def audit_live_figure(
     }
 
 
-def audit_figure_spec(
+def _read_json(path: Path) -> dict:
+    def finite(token):
+        number = float(token)
+        if not math.isfinite(number):
+            raise ValueError(f"Non-finite number: {token}")
+        return number
+    obj = json.loads(path.read_text(encoding="utf-8-sig"), parse_constant=finite, parse_float=finite)
+    if not isinstance(obj, dict):
+        raise ValueError(f"{path.name} root must be a JSON object.")
+    return obj
+
+
+def _file_path(record, folder):
+    if not isinstance(record, dict) or not isinstance(record.get("path"), str) or not record["path"].strip():
+        raise ValueError("Missing or invalid file path in manifest.")
+    path = Path(record["path"])
+    if not path.is_absolute() and (folder / path).is_file():
+        path = folder / path
+    if not path.is_file() and isinstance(record.get("filename"), str):
+        path = folder / record["filename"]
+    if not path.is_file() or path.stat().st_size == 0:
+        raise ValueError(f"Missing or empty file: {path}")
+    return path
+
+
+def _check_vector(fmt, path):
+    data = path.read_bytes()
+    if fmt == "svg":
+        root = ET.fromstring(data)
+        if root.tag.split("}")[-1] != "svg" or not any(
+            e.tag.split("}")[-1] in {"path", "text", "rect", "image", "line", "circle", "polygon", "polyline", "ellipse", "use"}
+            for e in root.iter()
+        ):
+            raise ValueError("Missing SVG root or drawable content.")
+    else:
+        end = re.search(rb"startxref\s+(\d+)\s+%%EOF\s*\Z", data)
+        if (not data.startswith(b"%PDF-") or not end or int(end[1]) >= len(data)
+                or not re.search(rb"/Type\s*/Page\b", data) or b"/Contents" not in data):
+            raise ValueError("Missing PDF header, page, content or trailer.")
+
+
+def audit_figure_spec(spec_path: Path, source_path=None, raw_source_path=None, table=None, sql=None):
+    try:
+        return _audit_spec(spec_path, source_path, raw_source_path, table, sql)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, OverflowError) as exc:
+        msg = f"SPEC_INVALID: {exc}"
+        return {"figure_id": spec_path.name, "spec_path": str(spec_path), "status": "FAIL", "hard_status": "FAIL",
+                "failures": [msg], "hard_failures": [msg], "soft_failures": [], "warnings": [], "panel_audits": []}
+
+
+def _audit_spec(
     spec_path: Path,
     source_path: Optional[Path] = None,
     raw_source_path: Optional[Path] = None,
     table: Optional[str] = None,
     sql: Optional[str] = None,
 ) -> Dict[str, Any]:
-    spec = json.loads(spec_path.read_text(encoding="utf-8-sig"))
+    spec = _read_json(spec_path)
+    if not isinstance(spec.get("panels"), list) or not spec["panels"]:
+        raise ValueError("Figure spec requires a non-empty panels list.")
+    hard_failures: List[str] = []
     failures: List[str] = []
     warnings: List[str] = []
     repair_actions: List[Dict[str, Any]] = []
@@ -2388,62 +2543,41 @@ def audit_figure_spec(
     # Recompute current spec content hash to catch edits made without re-rendering PNG
     current_content_sha256 = compute_spec_content_hash(spec)
 
-    # Check saved plotting data CSV provenance if present
-    plot_data_sha256: Optional[str] = None
-    plot_data_info = spec.get("plot_data_export")
-    if isinstance(plot_data_info, dict) and plot_data_info.get("path"):
-        pd_path = Path(plot_data_info["path"])
-        if not pd_path.is_file() and plot_data_info.get("filename"):
-            pd_path = spec_path.parent / plot_data_info["filename"]
-        if pd_path.is_file():
-            actual_pd_sha = sha256_file(pd_path)
-            plot_data_sha256 = actual_pd_sha
-            if plot_data_info.get("sha256") and actual_pd_sha != plot_data_info["sha256"]:
-                failures.append(
-                    f"PLOT_DATA_TAMPERED_OR_STALE: {pd_path.name} sha256 ({actual_pd_sha[:12]}) != spec ({plot_data_info['sha256'][:12]})."
-                )
-        else:
-            failures.append(f"Recorded plotting data CSV missing: {pd_path}")
-
-    # Check exported PNG (including SHA-256 & tEXt freshness!)
+    # Classify failures where detected. User text never determines severity.
     exported = spec.get("exported_files", {})
-    png_audit: Dict[str, Any] = {"status": "FAIL", "error": "No PNG exported"}
-    if "png" in exported:
-        p_path = Path(exported["png"]["path"])
-        if not p_path.is_file():
-            p_path = spec_path.parent / exported["png"]["filename"]
-        png_audit = audit_png_image(
-            p_path,
-            target_dpi=int(spec.get("target_dpi", 300)),
-            target_width_mm=spec.get("target_width_mm"),
-            expected_sha256=exported["png"].get("sha256"),
-            expected_content_sha256=current_content_sha256 if spec.get("figure_content_sha256") else None,
-            expected_plot_data_sha256=plot_data_sha256,
-        )
-        failures.extend(png_audit.get("failures", []))
-        warnings.extend(png_audit.get("warnings", []))
-    else:
-        failures.append("No PNG raster export recorded in figure_spec.")
-
-    vector_ok = False
-    for vfmt in ("svg", "pdf"):
-        if vfmt in exported:
-            vp = Path(exported[vfmt]["path"])
-            if not vp.is_file():
-                vp = spec_path.parent / exported[vfmt]["filename"]
-            if vp.is_file() and vp.stat().st_size > 100:
-                head = vp.read_bytes()[:64]
-                if (vfmt == "pdf" and head.startswith(b"%PDF")) or (vfmt == "svg" and (b"<svg" in vp.read_bytes()[:512] or b"<?xml" in head)):
-                    if exported[vfmt].get("sha256") and sha256_file(vp) != exported[vfmt]["sha256"]:
-                        failures.append(f"Exported {vfmt} sha256 mismatch (file modified or stale): {vp}")
-                    else:
-                        vector_ok = True
+    plot_data_sha256 = None
+    png_audit = {"status": "FAIL"}
+    verified_vectors = []
+    for fmt in ("csv", "png", "svg", "pdf"):
+        record = spec.get("plot_data_export") if fmt == "csv" else exported.get(fmt)
+        try:
+            path = _file_path(record, spec_path.parent)
+            if fmt == "png":
+                png_audit = audit_png_image(
+                    path, target_dpi=int(spec.get("target_dpi", 300)), target_width_mm=spec.get("target_width_mm"),
+                    expected_sha256=record.get("sha256"),
+                    expected_content_sha256=current_content_sha256 if spec.get("figure_content_sha256") else None,
+                    expected_plot_data_sha256=plot_data_sha256,
+                )
+                if png_audit.get("hard_failures"):
+                    hard_failures.extend(png_audit["hard_failures"])
                 else:
-                    failures.append(f"Exported {vfmt} header appears invalid: {vp}")
+                    failures.extend(png_audit["failures"])
+                warnings.extend(png_audit["warnings"])
+                continue
+            if fmt == "csv":
+                if pd.read_csv(path, nrows=1).empty:
+                    raise ValueError("Plotting data CSV has no rows.")
+                plot_data_sha256 = sha256_file(path)
             else:
-                failures.append(f"Exported {vfmt} missing or empty: {vp}")
-    if not vector_ok:
-        warnings.append("No verified vector export (SVG or PDF) present alongside PNG.")
+                _check_vector(fmt, path)
+            if record.get("sha256") and sha256_file(path) != record["sha256"]:
+                failures.append(f"STALE_EXPORT: {fmt} sha256 mismatch: {path}")
+            elif fmt != "csv":
+                verified_vectors.append(fmt)
+        except (OSError, ValueError, ET.ParseError) as exc:
+            hard_failures.append(f"{fmt.upper()}_INVALID: {exc}")
+    vector_ok = len(verified_vectors) == 2
 
     # Glyph audit recorded during live rendering
     glyph_audit = spec.get("glyph_audit")
@@ -2473,12 +2607,13 @@ def audit_figure_spec(
             if prov.get("filter_query"):
                 source_df = raw_df.query(str(prov["filter_query"])).copy()
         except Exception as exc:
+            source_df = None
             warnings.append(f"Could not reload source for numeric cross-check: {exc}")
-    if raw_source_path and raw_source_path.is_file():
+    if raw_source_path:
         try:
             raw_df = _load_source_df(raw_source_path, table=eff_table, sql=eff_sql)
-        except Exception:
-            pass
+        except Exception as exc:
+            failures.append(f"RAW_SOURCE_UNVERIFIED: {exc}")
 
     panel_audits: List[Dict[str, Any]] = []
     for panel in spec.get("panels", []):
@@ -2493,11 +2628,14 @@ def audit_figure_spec(
         warnings.extend([f"[Panel {pa['panel_id']}] {w}" for w in pa["warnings"]])
         repair_actions.extend(pa.get("repair_actions", []))
 
+    soft_failures = failures
+    failures = hard_failures + soft_failures
     status = "FAIL" if failures else ("WARN" if warnings else "PASS")
     return {
         "figure_id": spec.get("figure_id"),
         "spec_path": str(spec_path),
         "status": status,
+        "hard_status": "FAIL" if hard_failures else ("WARN" if (soft_failures or warnings) else "PASS"),
         "vector_export_verified": vector_ok,
         "glyph_audit": glyph_audit,
         "png_audit": png_audit,
@@ -2505,75 +2643,82 @@ def audit_figure_spec(
         "repair_actions": repair_actions,
         "warnings": warnings,
         "failures": failures,
+        "hard_failures": hard_failures,
+        "soft_failures": soft_failures,
     }
 
 
 def audit_result_contract(
     result_path: Path,
     intake_path: Optional[Path] = None,
+    pending_report: Optional[Path] = None,
 ) -> Dict[str, Any]:
-    failures: List[str] = []
-    warnings: List[str] = []
+    failures = []
+    required = ["case_id", "status", "sources", "anomalies", "uncertainty", "change_records"]
+    root = result_path.parent.resolve()
 
-    if not result_path.is_file():
-        return {"status": "FAIL", "failures": [f"result.json missing at {result_path}"], "warnings": []}
-
-    raw_text = result_path.read_text(encoding="utf-8-sig")
-    for pat in SECRET_PATTERNS:
-        if pat.search(raw_text):
-            failures.append(f"Potential credential/API-key pattern matched ({pat.pattern}) in result.json!")
+    def check_file(rel, kind):
+        if not isinstance(rel, str) or not rel.strip() or Path(rel).anchor:
+            raise ValueError(f"Expected a relative deliverable path in {kind}.")
+        target = (root / rel).resolve()
+        if not target.is_relative_to(root):
+            failures.append(f"Referenced deliverable outside output directory: {rel}")
+        elif kind == "audit_reports" and pending_report and target == pending_report.resolve():
+            return  # main writes this exact report before returning success
+        elif not target.is_file():
+            failures.append(f"Referenced deliverable ({kind}) missing: {rel}")
 
     try:
-        res = json.loads(raw_text)
-    except Exception as exc:
-        return {"status": "FAIL", "failures": [f"Invalid JSON in result.json: {exc}"], "warnings": []}
-
-    if not isinstance(res, dict):
-        return {"status": "FAIL", "failures": ["result.json root must be a JSON object."], "warnings": []}
-
-    required = ["case_id", "status", "sources", "uncertainty", "change_records"]
-    expected_case_id = None
-    if intake_path and intake_path.is_file():
-        intake = json.loads(intake_path.read_text(encoding="utf-8-sig"))
-        expected_case_id = intake.get("case_id")
-        for f in intake.get("output_contract", {}).get("required_top_level_fields", []):
-            if f not in required:
-                required.append(f)
-
-    for f in required:
-        if f not in res:
-            failures.append(f"Required output_contract field missing in result.json: '{f}'")
-        elif res[f] is None:
-            warnings.append(f"Required field '{f}' is null in result.json.")
-
-    if expected_case_id and res.get("case_id") != expected_case_id:
-        failures.append(f"case_id mismatch: result.json has {res.get('case_id')!r}, expected {expected_case_id!r}.")
-
-    if res.get("status") == "in_progress":
-        warnings.append("result.json status is still 'in_progress'; update to 'completed' or honest 'partial'.")
-
-    out_dir = result_path.parent
-    deliv = res.get("deliverables", {})
-    if isinstance(deliv, dict):
-        for fig in deliv.get("figures", []):
-            if isinstance(fig, dict):
-                for k in ("png", "svg", "pdf", "spec_json"):
-                    rel = fig.get(k)
-                    if rel and not (out_dir / rel).is_file() and not Path(rel).is_file():
-                        failures.append(f"Referenced figure deliverable missing: {rel}")
-        for key in ("reproducible_scripts", "tables", "audit_reports"):
-            for rel in deliv.get(key, []) or []:
-                if rel and not (out_dir / rel).is_file() and not Path(rel).is_file():
-                    failures.append(f"Referenced deliverable ({key}) missing: {rel}")
-
-    status = "FAIL" if failures else ("WARN" if warnings else "PASS")
-    return {
-        "result_path": str(result_path),
-        "status": status,
-        "checked_required_fields": required,
-        "warnings": warnings,
-        "failures": failures,
-    }
+        res = _read_json(result_path)
+        # Scan decoded strings, including nested keys. Never echo the matched credential.
+        decoded = json.dumps(res, ensure_ascii=False)
+        if any(pat.search(decoded) for pat in SECRET_PATTERNS):
+            failures.append("Potential credential/API-key pattern in result.json.")
+        if intake_path is not None:
+            intake = _read_json(intake_path)
+            fields = intake["output_contract"]["required_top_level_fields"]
+            if not isinstance(fields, list) or not all(isinstance(k, str) for k in fields):
+                raise ValueError("Invalid required_top_level_fields in case intake.")
+            required.extend(f for f in fields if f not in required)
+            if "case_id" in intake and res.get("case_id") != intake["case_id"]:
+                failures.append("case_id mismatch between result.json and case intake.")
+        for f in required:
+            if res.get(f) is None:
+                failures.append(f"Required output_contract field missing or null: {f}")
+        if not isinstance(res.get("case_id"), (str, int)) or isinstance(res["case_id"], bool) or not str(res["case_id"]).strip():
+            failures.append("case_id cannot be empty.")
+        if res.get("status") not in ("completed", "partial"):
+            failures.append("Expected a final status of completed or partial.")
+        if res.get("status") == "partial" and not res.get("uncertainty"):
+            failures.append("Partial output requires a description of its limitations.")
+        for obj in (res, res.get("deliverables", {})):
+            if not isinstance(obj, dict):
+                raise ValueError("deliverables must be an object.")
+            for key in ("figures", "reproducible_scripts", "tables", "audit_reports"):
+                items = obj.get(key, [])
+                if not isinstance(items, list):
+                    raise ValueError(f"{key} must be an array.")
+                for item in items:
+                    if key == "figures" and isinstance(item, dict):
+                        keys = {"png", "svg", "pdf", "spec_json", "plot_data", "caption_path", "reproduce_script", "path"} & item.keys()
+                        if not keys:
+                            raise ValueError("Figure record has no deliverable path.")
+                        for k in sorted(keys):
+                            check_file(item[k], k)
+                    else:
+                        check_file(item, key)
+        if isinstance(res.get("cleaning_rules"), str):
+            check_file(res["cleaning_rules"], "cleaning_rules")
+        if isinstance(res.get("statistics"), dict) and "tables" in res["statistics"]:
+            tables = res["statistics"]["tables"]
+            if not isinstance(tables, list):
+                raise ValueError("statistics.tables must be an array.")
+            for path in tables:
+                check_file(path, "tables")
+    except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+        failures.append(f"Invalid result or contract: {exc}")
+    return {"result_path": str(result_path), "status": "FAIL" if failures else "PASS",
+            "checked_required_fields": required, "warnings": [], "failures": failures}
 
 
 def main() -> int:
@@ -2582,8 +2727,10 @@ def main() -> int:
     parser.add_argument("--source", default=None, help="Optional override source CSV/SQLite path for numeric verification.")
     parser.add_argument("--raw-source", default=None, help="Optional raw pre-filter source path to detect stale pre-filter denominators.")
     parser.add_argument("--table", default=None, help="Optional SQLite table name override.")
+    parser.add_argument("--sql", default=None, help="Optional read-only SQLite SELECT query override.")
     parser.add_argument("--result-json", default=None, help="Path to /app/output/result.json to validate.")
     parser.add_argument("--contract-json", default=None, help="Path to /app/work/case_intake.json.")
+    parser.add_argument("--strict", action="store_true", help="Exit 2 on any soft/diagnostic failure in addition to hard contract/file blockers.")
     parser.add_argument("--out", default=None, help="Path to write full audit_report.json.")
     args = parser.parse_args()
 
@@ -2593,6 +2740,7 @@ def main() -> int:
             source_path=Path(args.source) if args.source else None,
             raw_source_path=Path(args.raw_source) if args.raw_source else None,
             table=args.table,
+            sql=args.sql,
         )
         for sp in args.spec
     ]
@@ -2600,11 +2748,14 @@ def main() -> int:
         audit_result_contract(
             Path(args.result_json),
             intake_path=Path(args.contract_json) if args.contract_json else None,
+            pending_report=Path(args.out) if args.out else None,
         )
         if args.result_json
         else None
     )
 
+    if not args.spec and not args.result_json:
+        contract_report = {"status": "FAIL", "failures": ["Provide --spec or --result-json."], "warnings": []}
     all_statuses = [r["status"] for r in figure_reports] + ([contract_report["status"]] if contract_report else [])
     overall = "FAIL" if "FAIL" in all_statuses else ("WARN" if "WARN" in all_statuses else "PASS")
 
@@ -2625,13 +2776,29 @@ def main() -> int:
         "actionable_fixes": actionable_fixes,
     }
 
+    all_hard = []
+    for fr in figure_reports:
+        all_hard.extend(fr.get("hard_failures", []))
+    if contract_report:
+        all_hard.extend(contract_report.get("failures", []))
+    report["hard_failures"] = all_hard
+    report["exit_mode"] = "strict" if args.strict else "hard_blockers_only"
+
     if args.out:
-        out_p = Path(args.out)
-        out_p.parent.mkdir(parents=True, exist_ok=True)
-        out_p.write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+        out = Path(args.out)
+        try:
+            out.parent.mkdir(parents=True, exist_ok=True)
+            out.write_text(json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False) + "\n", encoding="utf-8")
+        except (OSError, ValueError) as exc:
+            report["overall_status"] = "FAIL"
+            report["hard_failures"].append(f"Cannot write audit report: {exc}")
+            print(json.dumps(report, ensure_ascii=False, indent=2))
+            return 2
 
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if overall != "FAIL" else 2
+    if args.strict:
+        return 0 if overall != "FAIL" else 2
+    return 0 if not all_hard else 2
 
 
 if __name__ == "__main__":

@@ -57,10 +57,11 @@ This Skill converts an error-prone multi-turn plotting workflow into a determini
   - `numpy >= 1.24`
   - `pandas >= 2.0`
   - `matplotlib >= 3.7`
+  - `Pillow >= 9.0` for full PNG decoding and pixel checks
   - Built-in `sqlite3`
 - **Optional packages (graceful fallback if absent)**:
   - `scipy >= 1.10` — enables Shapiro-Wilk, Levene, exact Student/Welch/ANOVA/Kruskal-Wallis/Mann-Whitney $p$-values, and exact $t$-distribution quantiles (falls back cleanly to NumPy statistics + analytic $t$ approximation if absent).
-  - `Pillow >= 9.0` — enables rendered PNG pixel ink-ratio and border-clipping inspection (falls back cleanly to pure-stdlib PNG `IHDR`/`pHYs` DPI & dimension inspection if absent).
+  - `pyarrow` or `fastparquet` for Parquet files.
   - `openpyxl` — only needed if ingesting `.xlsx` files.
 
 Install locally if needed:

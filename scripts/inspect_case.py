@@ -186,8 +186,10 @@ def extract_output_contract(case_obj: Dict[str, Any], task_md: str) -> Dict[str,
             if contract["raw_contract_object"] is None:
                 contract["raw_contract_object"] = val
             if isinstance(val, dict):
-                if "required" in val and isinstance(val["required"], list):
-                    required.extend(str(x) for x in val["required"])
+                explicit = val.get("required", val.get("required_fields"))
+                if isinstance(explicit, list):
+                    required.extend(str(x) for x in explicit)
+                    continue
                 if "fields" in val and isinstance(val["fields"], dict):
                     required.extend(str(k) for k in val["fields"].keys())
                 elif "fields" in val and isinstance(val["fields"], list):
@@ -199,7 +201,7 @@ def extract_output_contract(case_obj: Dict[str, Any], task_md: str) -> Dict[str,
                 if "properties" in val and isinstance(val["properties"], dict):
                     required.extend(str(k) for k in val["properties"].keys())
                 # If plain mapping of field -> type/description
-                reserved = {"required", "fields", "properties", "type", "description", "notes", "format"}
+                reserved = {"required", "required_fields", "fields", "properties", "type", "description", "notes", "format"}
                 plain_keys = [str(k) for k in val.keys() if k not in reserved]
                 if plain_keys and not any(k in val for k in ("properties", "fields")):
                     required.extend(plain_keys)
@@ -214,7 +216,7 @@ def extract_output_contract(case_obj: Dict[str, Any], task_md: str) -> Dict[str,
                                 break
 
     # Always include core Harbor contract keys
-    for core_field in ("case_id", "status", "sources", "uncertainty", "change_records"):
+    for core_field in ("case_id", "status", "sources", "anomalies", "uncertainty", "change_records"):
         if core_field not in required:
             required.append(core_field)
 
